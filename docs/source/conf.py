@@ -1077,14 +1077,12 @@ feedback_buttons_ratings = {
     "left_button_rating": "left",
     "right_button_rating": "right",
 }
-# Generic page-feedback counters are build-time reviewed data. This complete V4
-# snapshot currently certifies that there are no reviewed generic page-feedback
-# events, so eligible pages may render authoritative 0 / 0 quick counts. Replace
-# or regenerate this packaged extension asset from the full reviewed event set
-# as feedback is merged; never mark a partial export complete merely to make
-# zero counters visible. The leading slash is a logical root-relative asset key;
-# the extension resolves it only inside _sphinx_feedback/_static at build time.
-feedback_aggregate_file = "/page-feedback-aggregate.json"
+# Counters are the reviewed events this build counts at build time: the
+# proxy's route for "scikit-plots-learn" stores each merged review at
+# docs/source/_feedback/<channel>/pages/<digest>/<id>.json in this repository,
+# so this checkout holds every reviewed event of the "latest" channel. No
+# folder yet means no reviewed events yet (0 / 0). Nothing to regenerate.
+feedback_events_dir = "_feedback/{channel}"
 feedback_include = ["**"]
 feedback_exclude = ["search", "genindex", "py-modindex", "404"]
 

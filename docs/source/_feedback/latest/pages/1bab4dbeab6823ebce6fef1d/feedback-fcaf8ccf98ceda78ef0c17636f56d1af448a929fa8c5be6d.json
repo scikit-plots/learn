@@ -1,0 +1,12 @@
+{
+  "channel": "latest",
+  "contract": "page.feedback-event.v2",
+  "feedback": {
+    "contributor": "Anonymous",
+    "id": "feedback-fcaf8ccf98ceda78ef0c17636f56d1af448a929fa8c5be6d",
+    "mode": "quick",
+    "rating": 1
+  },
+  "page_id": "index",
+  "site_id": "scikit-plots-learn"
+}

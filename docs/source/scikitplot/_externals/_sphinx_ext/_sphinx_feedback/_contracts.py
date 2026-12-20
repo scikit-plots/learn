@@ -6,6 +6,7 @@ import hashlib
 import json
 import re
 import unicodedata
+from pathlib import PurePosixPath, PureWindowsPath
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -14,13 +15,11 @@ if TYPE_CHECKING:
 REQUEST_CONTRACT = "page.feedback-request.v2"
 EVENT_CONTRACT = "page.feedback-event.v2"
 RECEIPT_CONTRACT = "page.feedback-receipt.v1"
-AGGREGATE_CONTRACT = "page.feedback-aggregate.v4"
 
 # A 2,000-code-point Unicode comment can exceed 8 KiB once encoded. Keep the
 # canonical envelope and transport limits aligned so the documented comment
 # limit remains usable for non-ASCII text as well as ASCII prose.
 MAX_REQUEST_BYTES = 16 * 1024
-MAX_AGGREGATE_BYTES = 2 * 1024 * 1024
 MAX_SITE_ID = 96
 MAX_CHANNEL = 64
 MAX_PAGE_ID = 512
@@ -200,6 +199,53 @@ def _site_id(value: Any) -> str:
     if not _SITE_ID_RE.fullmatch(site_id):
         raise FeedbackValidationError("site_id: use a stable ASCII identifier")
     return site_id
+
+
+def is_contained_relative_path(value: object) -> bool:
+    r"""
+    Tell whether joining *value* to a folder keeps the result inside it.
+
+    Parameters
+    ----------
+    value : str
+        A relative path from untrusted input, for example ``"docs/a.json"``.
+
+    Returns
+    -------
+    bool
+        ``False`` when *value* is not a non-empty string without NUL, has a
+        drive or a root under POSIX or Windows rules, or has a ``..`` part
+        under either; ``True`` otherwise.
+
+    Notes
+    -----
+    **User notes.** A path that is safe on Linux can still leave the folder
+    on Windows: ``"/x"`` and ``"\x"`` go to the drive root, ``"C:x"`` to
+    another drive. Such a path is refused on every platform, so a manifest
+    or archive that one machine accepts is accepted by every machine.
+
+    **Developer notes.** ``Path.is_absolute`` is the wrong question: it asks
+    whether a path needs a base, not whether joining it keeps it inside the
+    base, and on Windows ``"/x"`` and ``"C:x"`` are not absolute. The check
+    is lexical. A caller that writes or reads the joined path still refuses
+    symbolic links on the way. The same function, with the same text, lives
+    in each package that must stay self-contained; a shared test runs every
+    copy against one case table.
+
+    Examples
+    --------
+    >>> is_contained_relative_path("docs/a.json")
+    True
+    >>> [is_contained_relative_path(v) for v in ("/x", "C:x", "a\\..\\..\\x")]
+    [False, False, False]
+    """
+    if not isinstance(value, str) or not value or "\x00" in value:
+        return False
+    for flavour in (PurePosixPath, PureWindowsPath):
+        pure = flavour(value)
+        if pure.anchor or ".." in pure.parts:
+            return False
+    return True
 
 
 def normalize_site_id(value: Any) -> str:
@@ -646,9 +692,8 @@ def tally_pages(events: Iterable[dict]) -> dict[str, dict[str, int]]:
 
     Notes
     -----
-    **Developer notes.** The one counting rule, shared by
-    :func:`_aggregate.write_aggregate` and the SQLite store, so a snapshot and a direct
-    query can never disagree. The sign counts are stored, never derived:
+    **Developer notes.** The one counting rule; the docs build uses it
+    through :func:`_aggregate.count_event_files`. The sign counts are stored, never derived:
     a ``-5..+5`` score and a total cannot be inverted into them.
 
     Examples

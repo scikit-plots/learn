@@ -1,12 +1,26 @@
 {
-  "contract": "learn.section.v1",
+  "contract": "learn.section.v2",
   "hide_secondary_sidebar": true,
   "record_id": "topic-bayesian-regression",
   "section": {
-    "body": "",
-    "citations": [],
+    "active_generation_id": "generation-55bacc0c2f778ea2bd20",
+    "generations": [
+      {
+        "body": "- The supplied context is a single topic-level sentence; no formal definitions, equations, examples, or authoritative sources were provided.\n- No specific methods, algorithms, software, or libraries are named in the supplied context and none should be invented.\n- No citations, publication dates, author names, or URLs are available from the supplied context.\n- Comparison points with frequentist regression, prior selection guidance, and computational details are not present in the supplied context and are represented here only at a general-audience explanatory level.\n- Any claim about performance, accuracy, or empirical behavior of Bayesian regression is unsupported by the supplied context.",
+        "citations": [],
+        "contributors": [
+          "Anonymous"
+        ],
+        "created_at": "2026-12-21T14:47:57Z",
+        "id": "generation-55bacc0c2f778ea2bd20",
+        "links": [],
+        "provenance": {
+          "authorship": "ai-generated",
+          "model": "MiniMaxAI/MiniMax-M3"
+        }
+      }
+    ],
     "id": "knowledge-gaps",
-    "links": [],
     "title": "Knowledge Gaps"
   }
 }

@@ -1,0 +1,26 @@
+{
+  "contract": "learn.section.v2",
+  "hide_secondary_sidebar": true,
+  "record_id": "topic-bayesian-regression",
+  "section": {
+    "active_generation_id": "generation-00ec7a5f1a2e254f9f41",
+    "generations": [
+      {
+        "body": "Three ideas underpin Bayesian regression. First, the prior expresses beliefs about parameters before seeing the data. Second, the likelihood describes how plausible the observed data are for a given parameter setting. Third, the posterior combines the prior and the likelihood to give an updated distribution after observing the data. Predictions are made by averaging model outputs over this posterior, which naturally propagates parameter uncertainty into predictions.",
+        "citations": [],
+        "contributors": [
+          "Anonymous"
+        ],
+        "created_at": "2026-12-21T14:47:57Z",
+        "id": "generation-00ec7a5f1a2e254f9f41",
+        "links": [],
+        "provenance": {
+          "authorship": "ai-generated",
+          "model": "MiniMaxAI/MiniMax-M3"
+        }
+      }
+    ],
+    "id": "key-concepts",
+    "title": "Key concepts in plain language"
+  }
+}

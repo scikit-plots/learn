@@ -141,6 +141,26 @@
     {
       "id": "hackernews",
       "source": "hackernews.json"
+    },
+    {
+      "id": "what-is-bayesian-regression",
+      "source": "what-is-bayesian-regression.json"
+    },
+    {
+      "id": "how-it-differs-from-frequentist-regression",
+      "source": "how-it-differs-from-frequentist-regression.json"
+    },
+    {
+      "id": "key-concepts",
+      "source": "key-concepts.json"
+    },
+    {
+      "id": "why-use-it",
+      "source": "why-use-it.json"
+    },
+    {
+      "id": "tradeoffs-and-practical-notes",
+      "source": "tradeoffs-and-practical-notes.json"
     }
   ]
 }

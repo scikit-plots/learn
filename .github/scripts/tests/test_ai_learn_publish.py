@@ -192,7 +192,13 @@ class Runner:
                 check=True,
             )
         elif uses.startswith("actions/upload-artifact@"):
-            shutil.copytree(temp / "handover", self.tmp / "artifact")
+            # Upload exactly what `path:` names: a folder, or a single file.
+            source = Path(self._expand(with_["path"], outputs, temp))
+            if source.is_dir():
+                shutil.copytree(source, self.tmp / "artifact")
+            else:
+                (self.tmp / "artifact").mkdir()
+                shutil.copyfile(source, self.tmp / "artifact" / source.name)
         elif uses.startswith("actions/download-artifact@"):
             shutil.copytree(self.tmp / "artifact", Path(self._expand(with_["path"], outputs, temp)))
         elif not uses.startswith("actions/setup-python@"):

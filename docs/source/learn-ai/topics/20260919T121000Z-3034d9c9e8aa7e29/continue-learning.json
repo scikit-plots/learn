@@ -1,20 +1,49 @@
 {
-  "contract": "learn.section.v1",
+  "contract": "learn.section.v2",
   "hide_secondary_sidebar": true,
   "record_id": "topic-bayesian-regression",
   "section": {
-    "body": "Compare BayesianRidge with ordinary regularized linear models. Examine how posterior uncertainty changes with data size. Compare linear Bayesian uncertainty with kernel-based Gaussian-process uncertainty.",
-    "citations": [
+    "active_generation_id": "generation-6b19ed38cfe35f8e2179",
+    "generations": [
       {
-        "locator": "1.1.10. Bayesian Regression",
-        "source_id": "source-sklearn-linear-models"
+        "body": "Compare BayesianRidge with ordinary regularized linear models. Examine how posterior uncertainty changes with data size. Compare linear Bayesian uncertainty with kernel-based Gaussian-process uncertainty.",
+        "citations": [
+          {
+            "locator": "1.1.10. Bayesian Regression",
+            "source_id": "source-sklearn-linear-models"
+          }
+        ],
+        "contributors": [
+          "Anonymous"
+        ],
+        "created_at": "2026-09-19T12:10:00Z",
+        "id": "generation-0bf82ee7a0dd19696df8",
+        "links": [],
+        "provenance": {
+          "authorship": "legacy-import"
+        }
+      },
+      {
+        "body": "- What is the difference between a credible interval and a confidence interval?\n- How do you choose a prior distribution in Bayesian regression?\n- What are common methods for approximating a posterior when it is not analytically tractable?\n- When does Bayesian regression add value over ordinary least squares?\n- How sensitive are results to the choice of prior, and how should sensitivity be reported?",
+        "citations": [
+          {
+            "locator": "1.1.10. Bayesian Regression",
+            "source_id": "source-sklearn-linear-models"
+          }
+        ],
+        "contributors": [
+          "Anonymous"
+        ],
+        "created_at": "2026-12-21T14:47:57Z",
+        "id": "generation-6b19ed38cfe35f8e2179",
+        "links": [],
+        "provenance": {
+          "authorship": "ai-generated",
+          "model": "MiniMaxAI/MiniMax-M3"
+        }
       }
     ],
-    "contributors": [
-      "Anonymous"
-    ],
     "id": "continue-learning",
-    "links": [],
     "title": "Continue Learning"
   }
 }

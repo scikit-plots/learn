@@ -1,20 +1,49 @@
 {
-  "contract": "learn.section.v1",
+  "contract": "learn.section.v2",
   "hide_secondary_sidebar": true,
   "record_id": "topic-bayesian-regression",
   "section": {
-    "body": "Bayesian linear regression places probability distributions over model parameters so estimation can express parameter uncertainty instead of returning only a single coefficient vector.",
-    "citations": [
+    "active_generation_id": "generation-0f5310852b0441b146cc",
+    "generations": [
       {
-        "locator": "1.1.10. Bayesian Regression",
-        "source_id": "source-sklearn-linear-models"
+        "body": "Bayesian linear regression places probability distributions over model parameters so estimation can express parameter uncertainty instead of returning only a single coefficient vector.",
+        "citations": [
+          {
+            "locator": "1.1.10. Bayesian Regression",
+            "source_id": "source-sklearn-linear-models"
+          }
+        ],
+        "contributors": [
+          "Anonymous"
+        ],
+        "created_at": "2026-09-19T12:10:00Z",
+        "id": "generation-7ee9067abf29419462d6",
+        "links": [],
+        "provenance": {
+          "authorship": "legacy-import"
+        }
+      },
+      {
+        "body": "Bayesian regression is an approach to fitting regression models that places probability distributions over model parameters, allowing estimation to express uncertainty about those parameters rather than returning a single point estimate. This topic draft introduces the idea at a general audience level, balancing intuition with the minimum technical scaffolding needed to understand the framework.",
+        "citations": [
+          {
+            "locator": "1.1.10. Bayesian Regression",
+            "source_id": "source-sklearn-linear-models"
+          }
+        ],
+        "contributors": [
+          "Anonymous"
+        ],
+        "created_at": "2026-12-21T14:47:57Z",
+        "id": "generation-0f5310852b0441b146cc",
+        "links": [],
+        "provenance": {
+          "authorship": "ai-generated",
+          "model": "MiniMaxAI/MiniMax-M3"
+        }
       }
     ],
-    "contributors": [
-      "Anonymous"
-    ],
     "id": "summary",
-    "links": [],
     "title": "Summary"
   }
 }

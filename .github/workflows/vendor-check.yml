@@ -1,7 +1,9 @@
 # The extensions under docs/source/scikitplot/_externals/_sphinx_ext are a
 # copy of scikit-plots, never edited here. This job proves the copy equals
 # the commit its vendor.lock.json names, with the tree hash recorded there.
-# Refresh the copy (from a scikit-plots checkout) instead of editing it:
+# Refresh the copy instead of editing it: one click with
+# Actions > vendor-update > Run workflow (any scikit-plots branch, tag or
+# commit; it opens a pull request), or by hand from a scikit-plots checkout:
 #
 #   bash tools/maint_tools/vendor_repo.sh \
 #     --repo-url https://github.com/scikit-plots/scikit-plots --repo-ref <commit> \

@@ -1,0 +1,134 @@
+# One click: Actions > vendor-update > Run workflow.
+#
+# Refreshes the copy of scikit-plots' Sphinx extensions under
+# docs/source/scikitplot/_externals/_sphinx_ext from a scikit-plots branch,
+# tag or commit, checks it the way vendor-check.yml does, and opens (or
+# updates) one pull request. Nothing is merged automatically: review the
+# vendored diff and vendor.lock.json like any code.
+#
+# The refresh runs the same command vendor-check.yml documents, with
+# vendor_repo.sh and vendor_check.py taken from the commit being vendored.
+#
+# Requires: Settings > Actions > General > "Allow GitHub Actions to create and
+# approve pull requests". A pull request opened with GITHUB_TOKEN does not
+# start other workflows (GitHub's rule), so this job runs the tree-hash check
+# itself; Read the Docs still builds the preview through its webhook.
+name: vendor-update
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "scikit-plots branch, tag or commit to vendor"
+        required: true
+        default: main
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vendor-update
+  cancel-in-progress: false
+
+jobs:
+  propose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      UPSTREAM: https://github.com/scikit-plots/scikit-plots
+      DEST: docs/source/scikitplot/_externals/_sphinx_ext
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Resolve the ref and fetch the vendoring tools from it
+        id: resolve
+        env:
+          # Inputs reach the shell only through the environment.
+          REF: ${{ inputs.ref }}
+        run: |
+          set -euo pipefail
+          if ! printf '%s' "${REF}" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$' \
+             || printf '%s' "${REF}" | grep -q '\.\.'; then
+            echo "::error::ref must be a branch, tag or commit name"
+            exit 1
+          fi
+          # Sparse, credential-free and outside the workspace: only the tools.
+          tools="${RUNNER_TEMP}/upstream"
+          git clone --quiet --filter=blob:none --no-checkout "${UPSTREAM}" "${tools}"
+          git -C "${tools}" sparse-checkout set tools/maint_tools
+          git -C "${tools}" checkout --quiet --detach "${REF}" \
+            || git -C "${tools}" checkout --quiet --detach "origin/${REF}"
+          commit="$(git -C "${tools}" rev-parse HEAD)"
+          echo "commit=${commit}" >> "${GITHUB_OUTPUT}"
+          echo "tools=${tools}/tools/maint_tools" >> "${GITHUB_OUTPUT}"
+          echo "Vendoring scikit-plots \`${commit}\` (requested ref \`${REF}\`)" >> "${GITHUB_STEP_SUMMARY}"
+
+      - name: Re-vendor the extensions
+        env:
+          COMMIT: ${{ steps.resolve.outputs.commit }}
+          TOOLS: ${{ steps.resolve.outputs.tools }}
+        run: |
+          set -euo pipefail
+          bash "${TOOLS}/vendor_repo.sh" \
+            --repo-url "${UPSTREAM}" --repo-ref "${COMMIT}" \
+            --target-dir "${RUNNER_TEMP}/vend" \
+            --src-subdirs scikitplot/_externals/_sphinx_ext \
+            --nested-folder scikitplot/_externals/_sphinx_ext \
+            --move-to "${GITHUB_WORKSPACE}/${DEST}" \
+            --lf-line-endings
+
+      - name: Check the copy against its lock
+        env:
+          COMMIT: ${{ steps.resolve.outputs.commit }}
+          TOOLS: ${{ steps.resolve.outputs.tools }}
+        run: |
+          set -euo pipefail
+          locked="$(python3 -c 'import json,os; print(json.load(open(os.environ["DEST"] + "/vendor.lock.json", encoding="utf-8"))["commit_hash"])')"
+          [ "${locked}" = "${COMMIT}" ] || { echo "::error::lock names ${locked}, expected ${COMMIT}"; exit 1; }
+          bash "${TOOLS}/vendor_repo.sh" --target-dir "${DEST}" --check
+
+      - name: Stop when nothing changed
+        id: diff
+        run: |
+          set -euo pipefail
+          # The lock and README carry the time they were written, so compare
+          # what they pin (commit and tree hash), not their bytes.
+          pin() { python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["commit_hash"], d["tree_hash"])'; }
+          old="$(git show "HEAD:${DEST}/vendor.lock.json" | pin)"
+          new="$(pin < "${DEST}/vendor.lock.json")"
+          if [ "${old}" = "${new}" ]; then
+            git checkout -- "${DEST}"
+            git clean -fdq -- "${DEST}"
+            echo "changed=false" >> "${GITHUB_OUTPUT}"
+            echo "Already at this commit and tree: nothing to propose." >> "${GITHUB_STEP_SUMMARY}"
+          else
+            echo "changed=true" >> "${GITHUB_OUTPUT}"
+            git add --intent-to-add -- "${DEST}"
+            git diff --stat -- "${DEST}" >> "${GITHUB_STEP_SUMMARY}"
+          fi
+
+      - name: Open or update the pull request
+        if: steps.diff.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF: ${{ inputs.ref }}
+          COMMIT: ${{ steps.resolve.outputs.commit }}
+        run: |
+          set -euo pipefail
+          short="${COMMIT:0:12}"
+          branch="vendor/sphinx-ext-${short}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "${branch}"
+          git add -A -- "${DEST}"
+          git commit -m "Resync the vendored Sphinx extensions to scikit-plots ${short}"
+          git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "${branch}" --force-with-lease
+          gh pr view "${branch}" >/dev/null 2>&1 || gh pr create --head "${branch}" \
+            --title "Resync the vendored Sphinx extensions to scikit-plots ${short}" \
+            --body "Automated re-vendor of scikit-plots \`${COMMIT}\` (requested ref: \`${REF}\`) into \`${DEST}\`. The tree-hash check passed in the workflow. Review the vendored diff and \`vendor.lock.json\` before merging."

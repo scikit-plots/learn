@@ -372,15 +372,15 @@
         maxChars = Math.max(32, Math.min(1024,
             Math.floor(Number(maxChars) || _DIAGNOSTIC_MAX_CHARS)));
         text = text
-            .replace(/-----BEGIN [^-\r\n]{1,80} PRIVATE KEY-----[\s\S]*?-----END [^-\r\n]{1,80} PRIVATE KEY-----/gi,
+            .replace(/-----BEGIN (?:[A-Z0-9 ]{1,40} )?PRIVATE KEY(?: BLOCK)?-----(?:(?:(?!-----BEGIN)[\s\S]){0,16384}?-----END (?:[A-Z0-9 ]{1,40} )?PRIVATE KEY(?: BLOCK)?-----|(?:(?:\\[rn]|\s)*[A-Za-z0-9+/=]{16,})*)/gi,
                 '<private-key-redacted>')
             .replace(/\bBearer\s+[^\s,;]+/gi, 'Bearer <credential-redacted>')
             .replace(/\bhf_[A-Za-z0-9]{4,}\b/g, '<credential-redacted>')
             .replace(/\bsk-[A-Za-z0-9._-]{12,}\b/g, '<credential-redacted>')
             .replace(/\bgithub_pat_[A-Za-z0-9_]{8,}\b/gi, '<credential-redacted>')
             .replace(/\bgh[pousr]_[A-Za-z0-9][A-Za-z0-9_.\-]{19,}/gi, '<credential-redacted>')
-            .replace(/\bAKIA[0-9A-Z]{16}\b/g, '<credential-redacted>')
-            .replace(/\bAIza[0-9A-Za-z_-]{20,}\b/g, '<credential-redacted>')
+            .replace(/\b(?:(?:AKIA|ASIA)[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{20,}|xox[a-z]-[A-Za-z0-9-]{8,}|xapp-[A-Za-z0-9-]{8,}|gl(?:pat|dt|rt|ptt|cbt|soat|oas|ft|imt|agent)-[A-Za-z0-9_-]{16,}|(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{8,}|npm_[A-Za-z0-9]{20,}|pypi-AgE[A-Za-z0-9_-]{12,}|GOCSPX-[A-Za-z0-9_-]{8,})/g,
+                '<credential-redacted>')
             .replace(/\beyJ[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{6,}\b/g,
                 '<credential-redacted>')
             .replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, '<email-redacted>')
@@ -492,7 +492,7 @@
             return 'This model points directly at an AI provider. Static documentation must use a server-side proxy; update Endpoint Configuration and keep provider tokens server-side.';
         }
         if (d.code === 'PROXY_MODEL_NOT_ALLOWED') {
-            return 'The selected model is not allowed by this AI proxy (HTTP 400). Add it to ALLOWED_MODELS / ALLOWED_MODEL_NAMESPACES on the proxy, or choose an allowed model.';
+            return 'This model is not available on this site (HTTP 400). Choose another model. Site owner: the provider may have retired it; otherwise add it to ALLOWED_MODELS on the proxy.';
         }
         if (d.code === 'PROXY_CHAT_CONTRACT_INVALID') {
             return 'The browser and AI proxy disagree on the chat request contract (HTTP 400). Deploy matching client/proxy versions.';
@@ -1518,16 +1518,7 @@
     function _panelUnlockComposerAfterCancel() {
         var input = document.getElementById('ai-assistant-panel-input');
         var sendBtn = document.getElementById('ai-assistant-panel-send');
-        // Boundary defaults to the transcript, but a caller may widen it.
-        //
-        // The transcript is right for a menu that has room in it. On a short
-        // panel it is not: the menu was clamped to whatever height the body
-        // happened to have -- 181px in one report -- and its lower rows became
-        // unreachable. A menu with items you cannot see is worse than one that
-        // overlaps the composer.
-        var body = (opts && opts.boundarySelector)
-            ? document.querySelector(opts.boundarySelector)
-            : document.getElementById('ai-assistant-panel-body');
+        var body = document.getElementById('ai-assistant-panel-body');
         if (body) _hideTypingIndicator(body);
         if (input) input.disabled = false;
         if (sendBtn) sendBtn.disabled = _attachmentStagePending > 0;
@@ -2045,6 +2036,9 @@
      */
     function _isSafeHref(url) {
         if (typeof url !== 'string' || !url) return false;
+        // Browsers read ``\`` as ``/`` and drop tabs and line breaks, so
+        // ``/\evil.example`` and ``/<tab>/evil.example`` leave the site.
+        if (/[\\\x00-\x1f\x7f]/.test(url)) return false;
         // Check the scheme prefix (up to first 10 chars covers all dangerous
         // schemes including 'javascript:' at 11 chars — lowercase the slice only).
         var prefix = url.slice(0, 11).toLowerCase();
@@ -4779,6 +4773,7 @@
      */
     function _scanInjection(text) {
         if (typeof text !== 'string' || !text) return { kinds: [], flagged: false };
+        text = _withoutEscapes(text).plain;
         var kinds = [];
         for (var i = 0; i < _INJECTION_PATTERNS.length; i++) {
             var spec = _INJECTION_PATTERNS[i];
@@ -4868,16 +4863,23 @@
      * @type {Array<{name: string, re: RegExp}>}
      */
     var _SECRET_PATTERNS = [
-        { name: 'aws_access_key_id',  re: /\bAKIA[0-9A-Z]{16}\b/g },
-        { name: 'openai_key',         re: /\bsk-[A-Za-z0-9]{20,}\b/g },
-        { name: 'anthropic_key',      re: /\bsk-ant-[A-Za-z0-9\-_]{20,}\b/g },
+        { name: 'aws_access_key_id', re: /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g },
+        // Explicit prefixes: a looser ``sk-`` rule would fire on ``sk-learn-...`` page names.
+        { name: 'openai_key', re: /\bsk-(?:(?:proj|svcacct|admin|or-v1)-[A-Za-z0-9_\-]{20,}|[A-Za-z0-9]{20,}\b)/g },
+        { name: 'anthropic_key', re: /\bsk-ant-[A-Za-z0-9\-_]{20,}\b/g },
         // Opaque: classic 36-char tokens and stateless ``ghs_<app id>_<JWT>`` alike.
-        { name: 'github_token',       re: /\bgh[pousr]_[A-Za-z0-9][A-Za-z0-9_.\-]{19,}/g },
-        { name: 'huggingface_token',  re: /\bhf_[A-Za-z0-9]{20,}\b/g },
-        { name: 'slack_token',        re: /\bxox[abprs]-[A-Za-z0-9\-]{10,}\b/g },
-        { name: 'google_api_key',     re: /\bAIza[0-9A-Za-z\-_]{35}\b/g },
-        { name: 'jwt',                re: /\beyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}\b/g },
-        { name: 'private_key_block',  re: /-----BEGIN (?:[A-Z ]+ )?PRIVATE KEY-----/g }
+        { name: 'github_token', re: /\b(?:gh[pousr]_[A-Za-z0-9][A-Za-z0-9_.\-]{19,}|github_pat_[A-Za-z0-9_]{20,})/g },
+        { name: 'gitlab_token', re: /\bgl(?:pat|dt|rt|ptt|cbt|soat|oas|ft|imt|agent)-[A-Za-z0-9_\-.]{20,}/g },
+        { name: 'huggingface_token', re: /\bhf_[A-Za-z0-9]{20,}\b/g },
+        { name: 'slack_token', re: /\b(?:xox[a-z]-[A-Za-z0-9\-]{10,}|xapp-[A-Za-z0-9\-]{10,})/g },
+        { name: 'google_api_key', re: /\bAIza[0-9A-Za-z\-_]{35}\b/g },
+        { name: 'google_oauth_secret', re: /\bGOCSPX-[A-Za-z0-9_\-]{20,}/g },
+        { name: 'stripe_key', re: /\b(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}\b/g },
+        { name: 'npm_token', re: /\bnpm_[A-Za-z0-9]{36}\b/g },
+        { name: 'pypi_token', re: /\bpypi-AgE[A-Za-z0-9_\-]{40,}/g },
+        { name: 'jwt', re: /\beyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}\b/g },
+        // The whole key, also cut off (no END line) or with ``\n`` as text (JSON, .env).
+        { name: 'private_key_block', re: /-----BEGIN (?:[A-Z0-9 ]{1,40} )?PRIVATE KEY(?: BLOCK)?-----(?:(?:(?!-----BEGIN)[\s\S]){0,16384}?-----END (?:[A-Z0-9 ]{1,40} )?PRIVATE KEY(?: BLOCK)?-----|(?:(?:\\[rn]|\s)*[A-Za-z0-9+/=]{16,})*)/g }
     ];
 
     /**
@@ -4893,29 +4895,67 @@
     function _redactSecrets(text) {
         if (typeof text !== 'string' || !text) return { text: '', findings: [] };
 
-        var out = text;
+        var view = _withoutEscapes(text);
+        var ranges = [];
         var findings = [];
-        for (var i = 0; i < _SECRET_PATTERNS.length; i++) {
-            var spec = _SECRET_PATTERNS[i];
-            var count = 0;
-            // A fresh RegExp per call.
-            //
-            // NOT because String.replace would misbehave otherwise — replace
-            // with a /g pattern always starts at 0 and resets lastIndex, so
-            // reusing the literal here is in fact safe today. The isolation is
-            // for the next edit: the moment anyone reaches for .test() or
-            // .exec() on these same shared literals, lastIndex carries between
-            // calls and matches are silently skipped. Paying one allocation to
-            // make a shared-mutable-state bug unreachable is the right trade;
-            // claiming it fixes a live bug would not be true.
+        _SECRET_PATTERNS.forEach(function (spec) {
+            // A fresh RegExp per call: a shared /g literal would keep its
+            // lastIndex between calls and skip matches.
             var rx = new RegExp(spec.re.source, 'g');
-            out = out.replace(rx, function () {
+            var count = 0;
+            var match;
+            while ((match = rx.exec(view.plain)) !== null) {
                 count++;
-                return '[redacted:' + spec.name + ']';
-            });
+                ranges.push({ start: match.index, end: rx.lastIndex, name: spec.name });
+            }
             if (count) findings.push({ pattern: spec.name, count: count });
+        });
+        if (!ranges.length) return { text: text, findings: findings };
+
+        // Two rules can match parts of one secret: remove their union, so that
+        // no end of it stays behind.
+        ranges.sort(function (x, y) { return x.start - y.start || y.end - x.end; });
+        var joined = [];
+        ranges.forEach(function (range) {
+            var last = joined[joined.length - 1];
+            if (last && range.start < last.end) last.end = Math.max(last.end, range.end);
+            else joined.push(range);
+        });
+        var out = [], from = 0, seen = 0;
+        // Positions in the plain view, moved back to the text as it came.
+        function original(position) {
+            while (seen < view.removed.length && view.removed[seen] < position) seen++;
+            return position + seen;
         }
-        return { text: out, findings: findings };
+        joined.forEach(function (range) {
+            var start = original(range.start);
+            out.push(text.slice(from, start));
+            out.push('[redacted:' + range.name + ']');
+            from = original(range.end);
+        });
+        out.push(text.slice(from));
+        return { text: out.join(''), findings: findings };
+    }
+
+    /**
+     * Look at Markdown text without its backslash escapes.
+     *
+     * The page is converted to Markdown first, and ``ghp_...`` in a paragraph
+     * becomes ``ghp\\_...``: a rule for the real token would not see it.
+     *
+     * @param {string} text
+     * @returns {{plain: string, removed: Array<number>}}
+     *     ``removed`` holds, in positions of ``plain``, where a backslash was.
+     */
+    function _withoutEscapes(text) {
+        var removed = [];
+        if (text.indexOf('\\') < 0) return { plain: text, removed: removed };
+        // A backslash before any ASCII punctuation mark.
+        var plain = text.replace(/\\([\x21-\x2f\x3a-\x40\x5b-\x60\x7b-\x7e])/g, function (_pair, mark, position) {
+            removed.push(position - removed.length);
+            return mark;
+        });
+        return { plain: plain, removed: removed };
     }
 
     /**
@@ -4957,6 +4997,28 @@
         body.scrollTop = body.scrollHeight;
     }
 
+    /** What the reader is told when a page hides text from them; '' for none. */
+    function _hiddenTextSummary(count) {
+        count = Math.max(0, Math.floor(Number(count) || 0));
+        if (!count) return '';
+        return 'This page hides text from you: ' + count + (count === 1 ? ' invisible character that'
+            : ' invisible characters that') + ' AI systems can read. '
+            + (count === 1 ? 'It was' : 'They were') + ' removed before sending.';
+    }
+
+    /** Tell the reader that text hidden from them was removed. */
+    function _announceHiddenText(count) {
+        var summary = _hiddenTextSummary(count);
+        var body = summary && document.getElementById('ai-assistant-panel-body');
+        if (!body) return;
+        var note = document.createElement('div');
+        note.className = 'ai-assistant-panel-redaction-notice';
+        note.setAttribute('role', 'status');
+        note.textContent = summary;
+        body.appendChild(note);
+        body.scrollTop = body.scrollHeight;
+    }
+
     /**
      * Characters removed from untrusted text before it is sent.
      *
@@ -4965,14 +5027,23 @@
      * the classic carrier for hidden instructions. Documentation has no
      * legitimate use for them, so removal is lossless rather than a trade-off.
      *
-     *   U+200B-200F  zero-width space/joiners, LTR/RTL marks
-     *   U+202A-202E  bidi embedding and override
-     *   U+2060-2064  word joiner and invisible operators
-     *   U+2066-2069  bidi isolates
-     *   U+FEFF       zero-width no-break space (BOM)
+     *   U+034F, U+180E           combining joiner, Mongolian separator
+     *   U+061C, U+200B-200F      zero-width space/joiners, direction marks
+     *   U+202A-202E              bidi embedding and override
+     *   U+2060-206F              word joiner, invisible operators, isolates
+     *   U+FE00-FE0D              variation selectors (FE0E/FE0F choose text or
+     *                            emoji style and stay)
+     *   U+FEFF, U+FFF9-FFFB      BOM, interlinear annotation
+     *   U+E0000-E007F            tags: an invisible copy of ASCII. A whole
+     *                            sentence for the model fits behind one letter.
+     *   U+E0100-E01EF            supplementary variation selectors, used to
+     *                            carry arbitrary bytes the same way
      */
     var _INVISIBLE_CHARS_RE =
-        /[\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]/g;
+        /[\u034F\u061C\u180E\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFE00-\uFE0D\uFEFF\uFFF9-\uFFFB\u{E0000}-\u{E007F}\u{E0100}-\u{E01EF}]/gu;
+
+    /** Of these, the ones nobody types by accident: they can only hide text. */
+    var _HIDDEN_TEXT_RE = /[\u{E0000}-\u{E007F}\u{E0100}-\u{E01EF}]/gu;
 
     // ── Local privacy preflight ─────────────────────────────────────────────
     //
@@ -5021,7 +5092,10 @@
         {
             name: 'ipv4_address',
             label: 'IP address',
-            re: /\b(?:(?:25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})\.){3}(?:25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})\b/g
+            // Not this computer, "every address", a netmask or an address
+            // reserved for examples (RFC 5737): they name nobody, and
+            // documentation is full of them.
+            re: /\b(?!(?:0|127|255)\.|192\.0\.2\.|198\.51\.100\.|203\.0\.113\.)(?:(?:25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})\.){3}(?:25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})\b/g
         }
     ];
 
@@ -5082,7 +5156,8 @@
         '2067': 'Right-to-left isolate',
         '2068': 'First strong isolate',
         '2069': 'Pop directional isolate',
-        'FEFF': 'Zero width no-break space'
+        'FEFF': 'Zero width no-break space',
+        'E0000': 'Hidden text that only AI systems can read'
     };
 
     function _privacyFreshRegex(re) {
@@ -5119,6 +5194,8 @@
         while ((match = rx.exec(text)) !== null) {
             var cp = match[0].codePointAt(0).toString(16).toUpperCase();
             while (cp.length < 4) cp = '0' + cp;
+            // One line for a hidden sentence, not one per letter.
+            if (match[0].length === 2) cp = 'E0000';
             counts[cp] = (counts[cp] || 0) + 1;
         }
         return Object.keys(counts).sort().map(function (cp) {
@@ -5165,6 +5242,7 @@
         function visit(v) {
             if (typeof v === 'string') {
                 result.strings_scanned++;
+                v = _withoutEscapes(v).plain;
                 var secretSpecs = _SECRET_PATTERNS.map(function (spec) {
                     return {
                         name: spec.name,
@@ -5244,7 +5322,8 @@
         return {
             text: _redacted.text,
             redactionFindings: _redacted.findings,
-            invisibleRemoved: _cleaned.removed
+            invisibleRemoved: _cleaned.removed,
+            hiddenRemoved: _cleaned.hidden
         };
     }
 
@@ -5521,14 +5600,18 @@
      * Strip invisible codepoints from a string.
      *
      * @param {string} text
-     * @returns {{text: string, removed: number}}
+     * @returns {{text: string, removed: number, hidden: number}}
+     *     ``hidden`` counts the removed characters that can only carry text a
+     *     reader cannot see.
      */
     function _stripInvisibleChars(text) {
-        if (typeof text !== 'string' || !text) return { text: '', removed: 0 };
+        if (typeof text !== 'string' || !text) return { text: '', removed: 0, hidden: 0 };
         var matches = text.match(_INVISIBLE_CHARS_RE);
+        var hidden = text.match(_HIDDEN_TEXT_RE);
         return {
             text: text.replace(_INVISIBLE_CHARS_RE, ''),
-            removed: matches ? matches.length : 0
+            removed: matches ? matches.length : 0,
+            hidden: hidden ? hidden.length : 0
         };
     }
 
@@ -5622,10 +5705,38 @@
         return Promise.resolve(_convertContentElementToMarkdown(content));
     }
 
+    /**
+     * Write one ``<pre>`` as a fenced code block, character for character.
+     *
+     * Turndown hands a rule the *escaped* content (``plot\\_roc``). Sphinx
+     * writes ``<div class="highlight-python"><pre><span>``, without ``<code>``,
+     * so taking that content put backslashes into every copied example and hid
+     * ``sk\\-...`` keys from the secret rules.
+     *
+     * @param {Element} node The ``<pre>`` element.
+     * @returns {string}
+     */
+    function _codeBlockMarkdown(node) {
+        var code = node.querySelector('code') || node;
+        var named = /(?:^|\s)language-([\w+#-]+)/.exec(code.className + ' ' + node.className);
+        if (!named) {
+            var wrapper = node.closest('[class*="highlight-"]');
+            named = wrapper && /(?:^|\s)highlight-(?!default\b|none\b|text\b)([\w+#-]+)/.exec(wrapper.className);
+        }
+        var text = code.textContent.replace(/\n$/, '');
+        var fence = '```';
+        (text.match(/^`{3,}/gm) || []).forEach(function (run) {
+            if (run.length >= fence.length) fence = run + '`';
+        });
+        return '\n\n' + fence + (named ? named[1] : '') + '\n' + text + '\n' + fence + '\n\n';
+    }
+
     function _convertContentElementToMarkdown(content) {
         var cloned = content.cloneNode(true);
         _stripModelOnlyLiveNodes(content, cloned);
-        ['.headerlink', '.ai-assistant-container', 'script', 'style', '.sidebar', 'nav'].forEach(function (sel) {
+        // Controls and line numbers are around the content, not part of it.
+        ['.headerlink', '.ai-assistant-container', '.sphinx-feedback-mount', '.sk-collection-controls',
+            'button.copybtn', '.linenos', 'script', 'style', '.sidebar', 'nav'].forEach(function (sel) {
             cloned.querySelectorAll(sel).forEach(function (el) { el.remove(); });
         });
 
@@ -5639,14 +5750,7 @@
         _applyConfiguredRules(ts);
         ts.addRule('preserveCodeBlocks', {
             filter: ['pre'],
-            replacement: function (content, node) {
-                var code = node.querySelector('code');
-                if (code) {
-                    var langMatch = code.className.match(/language-(\w+)/);
-                    return '\n\n```' + (langMatch ? langMatch[1] : '') + '\n' + code.textContent + '\n```\n\n';
-                }
-                return '\n\n```\n' + content + '\n```\n\n';
-            },
+            replacement: function (_escaped, node) { return _codeBlockMarkdown(node); },
         });
 
         return ts.turndown(cloned.innerHTML);
@@ -10282,7 +10386,8 @@
                 loading: false,
                 localOnly: false,
                 redactionFindings: prepared && Array.isArray(prepared.redactionFindings) ? prepared.redactionFindings : [],
-                invisibleRemoved: prepared && Number(prepared.invisibleRemoved) || 0
+                invisibleRemoved: prepared && Number(prepared.invisibleRemoved) || 0,
+                hiddenRemoved: prepared && Number(prepared.hiddenRemoved) || 0
             };
             _currentPageContextCache = item;
             return item;
@@ -10415,6 +10520,7 @@
         var sources = [];
         var redactionFindings = [];
         var invisibleRemoved = 0;
+        var hiddenRemoved = 0;
         var currentUrl = _currentContextPageUrl();
         var currentActive = _currentPageContextActive();
         if (currentActive && !_pageContextConsumed(currentUrl)) {
@@ -10424,6 +10530,7 @@
                     sources.push(current);
                     redactionFindings = current.redactionFindings || [];
                     invisibleRemoved = current.invisibleRemoved || 0;
+                    hiddenRemoved = current.hiddenRemoved || 0;
                 }
             } catch (_e) {
                 _log('debug', 'current-page context preparation failed', _e);
@@ -10440,7 +10547,8 @@
             text: _assembleDocumentationContextSources(sources, _effectivePanelContextLimit(cfg || _cfg())),
             sources: sources,
             redactionFindings: redactionFindings,
-            invisibleRemoved: invisibleRemoved
+            invisibleRemoved: invisibleRemoved,
+            hiddenRemoved: hiddenRemoved
         };
     }
 
@@ -14280,6 +14388,7 @@
         rows.forEach(function (entry) {
             var eligibility = _zipEditEntryEligibility(entry, st.resourceCaps, st.target && st.target.model);
             var binarySpec=_zipEditBinaryReplacementSpec(entry);
+            var providerGenerator=_zipEditProviderGeneratorForEntry(entry);
             var existingLocal=st.localReplacements.find(function(row){return row&&row.path===entry.relativePath;});
             var row = document.createElement('div'); row.className = 'ai-assistant-panel-zip-edit-row'; row.setAttribute('data-disabled', (eligibility.ok||binarySpec) ? 'false' : 'true'); row.setAttribute('data-lane', existingLocal?(existingLocal.lane||'binary-local'):(eligibility.lane || (binarySpec?'binary-local':'blocked')));
             var cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = entry.zipEditSelected === true; cb.disabled = st.busy || !eligibility.ok;
@@ -20145,7 +20254,7 @@
             e.stopPropagation();
             var next = bookmarkMenuBtn.getAttribute('aria-pressed') !== 'true';
             if (!_setAnswerBookmarked(bookmarkId, next)) {
-                _notify('Bookmark could not be saved in this browser.', 'warning');
+                showNotification('Bookmark could not be saved in this browser.', true);
                 return;
             }
             bookmarkMenuBtn.setAttribute('aria-pressed', next ? 'true' : 'false');
@@ -20219,7 +20328,7 @@
                 handled = _dispatchAssistantEvent(homeEvent) === false;
             } catch (_) {}
             if (!handled) {
-                _notify('Home workspace is not configured yet.', 'info');
+                showNotification('Home workspace is not configured yet.', false);
             }
         });
         secondaryBody.appendChild(homeMenuBtn);
@@ -21006,7 +21115,16 @@
         var activeValue = options.activeValue || 'true';
         if (activeAttr && popup.getAttribute(activeAttr) !== activeValue) return;
 
-        var body = document.getElementById('ai-assistant-panel-body');
+        // Boundary defaults to the transcript, but a caller may widen it.
+        //
+        // The transcript is right for a menu that has room in it. On a short
+        // panel it is not: the menu was clamped to whatever height the body
+        // happened to have -- 181px in one report -- and its lower rows became
+        // unreachable. A menu with items you cannot see is worse than one that
+        // overlaps the composer.
+        var body = (options && options.boundarySelector)
+            ? document.querySelector(options.boundarySelector)
+            : document.getElementById('ai-assistant-panel-body');
         var wrapperSelector = options.wrapperSelector || '';
         var wrapper = wrapperSelector && popup.closest ? popup.closest(wrapperSelector) : null;
         if (!body || !wrapper || typeof body.getBoundingClientRect !== 'function' ||
@@ -22534,8 +22652,7 @@
             if (_unsubscribe) { _unsubscribe(); _unsubscribe = null; }
             _cancelConnectionRun(true);
             _cancelIndividualHealthProbes();
-            if (typeof _closeSheet === 'function') { _closeSheet(sheet); }
-            else { sheet.setAttribute('data-open', 'false'); }
+            sheet.setAttribute('data-open', 'false');
         });
         // Hamburger — left of title, mirrors main panel header placement.
         // closeExtra forwards the _unsubscribe teardown so the observer is
@@ -26601,6 +26718,12 @@
         var ids = {};
         models.forEach(function (m) { ids[m.id] = m; });
 
+        // A model that cannot answer now is never used, as long as another can.
+        var usable = models.filter(function (m) { return !m.disabled; });
+        if (!usable.length) usable = models;
+        ids = {};
+        usable.forEach(function (m) { ids[m.id] = m; });
+
         // The most recent explicit click is the live runtime authority. This
         // prevents a failed sessionStorage write from creating a split-brain UI
         // where the picker says Mirror but the request falls back to Echo.
@@ -26615,14 +26738,19 @@
             return stored;
         }
 
-        for (var i = 0; i < models.length; i++) {
-            if (models[i].default === true) {
-                _activeModelIdMemory = models[i].id;
-                return models[i].id;
-            }
+        // Test models never replace a real one by themselves: the reader would
+        // take sample text for an answer. The failure says why instead.
+        if (usable.every(_isBuiltInStubModel) &&
+                models.some(function (m) { return m._heldBack && !_isBuiltInStubModel(m); })) {
+            usable = models;
         }
-        _activeModelIdMemory = models[0].id;
-        return models[0].id;
+        var preferred = usable.filter(function (m) { return m.default === true; })[0] ||
+            // The site's own order first, then the proxy's.
+            usable.filter(function (m) { return !m._fromProxy && !_isBuiltInStubModel(m); })[0] ||
+            usable.filter(function (m) { return m._preferred; })[0] ||
+            usable.filter(function (m) { return !_isBuiltInStubModel(m); })[0] || usable[0];
+        _activeModelIdMemory = preferred.id;
+        return preferred.id;
     }
 
     /**
@@ -26650,6 +26778,248 @@
             if (models[i].id === id) return models[i];
         }
         return null;
+    }
+
+    // ── Which models can answer now ──────────────────────────────────────────
+    //
+    // conf.py names the models; only the proxy knows which of them work. A model
+    // is retired by its provider, an account runs out of credit, a provider is
+    // added on the server: the page was built before any of that. So the panel
+    // asks the proxy's catalog, once per page and again after a refusal.
+    //
+    //   * a configured model that the catalog does not list stays visible, says
+    //     "not available now", and is not used;
+    //   * a model that only the catalog lists is added after the configured ones;
+    //   * without an answer the configured list is used as it is.
+
+    var _MODEL_CATALOG_CONTRACT = 'scikitplot-generation-catalog-v1';
+    var _MODEL_CATALOG_KEY = 'ai-assistant-model-catalog:v1:';
+    var _MODEL_CATALOG_TTL_MS = 5 * 60 * 1000;
+    /** Added models: enough to choose from, few enough to read. */
+    var _MODEL_CATALOG_MAX_ADDED = 20;
+    var _MODEL_CATALOG_REASONS = {
+        'provider-out-of-credit': 'The provider account of this site has no credit left.',
+        'provider-key-rejected': 'The provider did not accept the key of this site.',
+        'provider-key-missing': 'The provider is not set up for this site yet.',
+        'model-not-served': 'The provider no longer serves it.'
+    };
+    var _modelCatalogs = Object.create(null);
+    var _modelCatalogPending = null;
+    /** origin -> when it last did not answer; not asked again at once. */
+    var _modelCatalogSilent = Object.create(null);
+    var _MODEL_CATALOG_RETRY_MS = 30 * 1000;
+    var _modelsConfigured = null;
+    var _modelsMerged = null;
+
+    /**
+     * Read the text row of a proxy's catalog.
+     *
+     * @param {*} doc Answer of ``GET /health``.
+     * @returns {{reason: string, preferred: string, backends: Array}|null}
+     *     null for a proxy without a (valid) catalog.
+     */
+    function _parseModelCatalog(doc) {
+        var catalog = doc && doc.capabilities && doc.capabilities.generation_catalog;
+        if (!catalog || catalog.contract !== _MODEL_CATALOG_CONTRACT || !Array.isArray(catalog.modalities)) return null;
+        var row = catalog.modalities.filter(function (m) { return m && m.modality === 'text'; })[0];
+        if (!row || !Array.isArray(row.backends)) return null;
+        return {
+            reason: String(row.reason || '').slice(0, 80),
+            preferred: String(row.preferred || '').slice(0, 256),
+            backends: row.backends.filter(function (b) {
+                return b && typeof b.id === 'string' && /^[\w.@/*:+-]{1,256}$/.test(b.id);
+            }).slice(0, 1000).map(function (b) {
+                return { id: b.id, provider: String(b.provider || '').slice(0, 40), live: b.execution === 'live' };
+            })
+        };
+    }
+
+    /** ``stub/error:503`` and ``org/model:provider`` carry an argument after the id. */
+    function _catalogServes(catalog, name) {
+        name = String(name || '');
+        var base = name.split(':')[0];
+        return catalog.backends.some(function (b) {
+            return b.id === name || b.id === base ||
+                (b.id.slice(-1) === '*' && name.indexOf(b.id.slice(0, -1)) === 0);
+        });
+    }
+
+    /** The address a model's requests go to; the same order as the request itself. */
+    function _modelEndpoint(model, cfg) {
+        return String((model && model.endpoint) || '').trim() ||
+            (_EP.hasProfiles() && _EP.resolveEndpoint ? String(_EP.resolveEndpoint('chat') || '') : '') ||
+            (typeof cfg.panelApiUrl === 'string' ? cfg.panelApiUrl.trim() : '');
+    }
+
+    /**
+     * Combine the configured models with what the catalogs say.
+     *
+     * @param {Array<object>} configured
+     * @param {object} catalogs origin -> parsed catalog, or false
+     * @param {function(object): string} endpointOf
+     * @returns {Array<object>} New list; configured entries are never changed.
+     */
+    function _mergeModelCatalogs(configured, catalogs, endpointOf) {
+        var named = {}, endpoints = {}, order = [];
+        var out = configured.map(function (model) {
+            if (!model || typeof model !== 'object') return model;
+            var endpoint = endpointOf(model), origin = _capsOrigin(endpoint), catalog = catalogs[origin];
+            named[origin + ' ' + (model.model || model.id)] = true;
+            if (!catalog) return model;
+            if (!endpoints[origin]) { endpoints[origin] = endpoint; order.push(origin); }
+            if (model.disabled || _catalogServes(catalog, model.model || model.id)) return model;
+            var held = Object.assign({}, model, { disabled: true, _heldBack: true });
+            held.description = (_MODEL_CATALOG_REASONS[catalog.reason] || 'Not available now.') +
+                (model.description ? ' ' + model.description : '');
+            return held;
+        });
+        order.forEach(function (origin) {
+            var catalog = catalogs[origin];
+            catalog.backends.filter(function (b) {
+                return b.live && b.id.indexOf('*') < 0 && !named[origin + ' ' + b.id];
+            }).sort(function (a, b) {
+                return (b.id === catalog.preferred) - (a.id === catalog.preferred);
+            }).slice(0, _MODEL_CATALOG_MAX_ADDED).forEach(function (b) {
+                out.push({
+                    id: 'proxy--' + b.id.replace(/[^A-Za-z0-9_-]+/g, '--').slice(0, 56),
+                    model: b.id, label: b.id.split('/').pop(), provider: 'custom',
+                    endpoint: endpoints[origin], _fromProxy: true, _preferred: b.id === catalog.preferred,
+                    description: 'Offered by this site\u2019s AI service' + (b.provider ? ' (' + b.provider + ').' : '.')
+                });
+            });
+        });
+        return out;
+    }
+
+    /** Use what is known about the catalogs, and bring every visible list up to date. */
+    function _applyModelCatalogs() {
+        var cfg = _cfg();
+        // Someone else replaced the list (a page script, a test): start from theirs.
+        if (cfg.panelApiModels !== _modelsMerged) _modelsConfigured = cfg.panelApiModels;
+        if (!Array.isArray(_modelsConfigured) || !_modelsConfigured.length) return;
+        var before = _getActiveModel(cfg);
+        var old = cfg.panelApiModels;
+        _modelsMerged = _mergeModelCatalogs(_modelsConfigured, _modelCatalogs, function (model) {
+            return _modelEndpoint(model, cfg);
+        });
+        var same = old.length === _modelsMerged.length && old.every(function (m, i) {
+            var now = _modelsMerged[i];
+            return m && now && m.id === now.id && !!m.disabled === !!now.disabled && m.description === now.description;
+        });
+        if (same) { _modelsMerged = old; return; }
+        cfg.panelApiModels = _modelsMerged;
+        var active = _getActiveModel(cfg);
+
+        var sheet = document.getElementById('ai-assistant-panel-model-sheet');
+        var list = sheet && sheet.querySelector('.ai-assistant-panel-model-list');
+        if (list && list._refreshModelRow) {
+            var present = {};
+            _modelsMerged.forEach(function (m) { if (m) { present[m.id] = true; list._refreshModelRow(m.id); } });
+            old.forEach(function (m) {
+                if (!m || present[m.id]) return;
+                var row = list.querySelector('.ai-assistant-panel-model-row[data-id="' + m.id + '"]');
+                if (row) row.remove();
+            });
+        }
+        if (!active) return;
+        _syncInlinePickers(active.id);
+        _syncModelSheet(active.id);
+        try {
+            _dispatchAssistantEvent(new CustomEvent('ai-assistant-model-change',
+                { detail: { id: active.id, provider: active.provider, model: active.model } }));
+        } catch (_) {}
+        if (before && before.id !== active.id) _announceModelChange(before, active);
+    }
+
+    /** Say it when the next question goes to another model than the one shown before. */
+    function _announceModelChange(before, active) {
+        var body = document.getElementById('ai-assistant-panel-body');
+        if (!body) return;
+        var note = document.createElement('div');
+        note.className = 'ai-assistant-panel-redaction-notice ai-assistant-panel-model-notice';
+        note.setAttribute('role', 'status');
+        note.textContent = (before.label || before.id) + ' is not available now. Your next question goes to ' +
+            (active.label || active.id) + '.';
+        var last = body.querySelector('.ai-assistant-panel-model-notice:last-child');
+        if (last) last.remove();
+        body.appendChild(note);
+        body.scrollTop = body.scrollHeight;
+    }
+
+    async function _fetchModelCatalog(origin) {
+        var ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+        var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, _CAPS_TIMEOUT_MS) : null;
+        try {
+            var response = await _fetch(origin + '/health', {
+                method: 'GET', credentials: 'omit', cache: 'no-store', signal: ctrl ? ctrl.signal : undefined
+            });
+            if (!response || !response.ok) return null;
+            var text = await _readResponseTextBounded(response, _CAPS_MAX_BYTES);
+            if (typeof text !== 'string') return null;
+            var catalog = _parseModelCatalog(JSON.parse(text)) || false;
+            _ssSet(_MODEL_CATALOG_KEY + origin, JSON.stringify({ t: Date.now(), v: catalog }));
+            return catalog;
+        } catch (_) {
+            return null;
+        } finally {
+            if (timer) clearTimeout(timer);
+        }
+    }
+
+    function _cachedModelCatalog(origin) {
+        try {
+            var record = JSON.parse(_ssGet(_MODEL_CATALOG_KEY + origin) || 'null');
+            if (record && Date.now() - record.t <= _MODEL_CATALOG_TTL_MS && record.t <= Date.now()) return record.v;
+        } catch (_) {}
+        return null;
+    }
+
+    /**
+     * Learn which models can answer, and use it.
+     *
+     * An answer from the last minutes is used at once, before this returns.
+     *
+     * @param {boolean} [again] Ask even when a recent answer is known.
+     * @returns {Promise<void>} Never rejects; settles within the discovery timeout.
+     */
+    function _refreshModelCatalog(again) {
+        var cfg = _cfg();
+        if (cfg.panelModelDiscovery === false || !cfg.panelApiEnabled) return Promise.resolve();
+        if (_modelCatalogPending && !again) return _modelCatalogPending;
+        var configured = cfg.panelApiModels === _modelsMerged ? _modelsConfigured : cfg.panelApiModels;
+        var origins = {}, missing = [];
+        (Array.isArray(configured) ? configured : []).forEach(function (model) {
+            var endpoint = _modelEndpoint(model, cfg);
+            if (/\/v1\/chat\/completions\/?$/.test(endpoint) && !_isDirectProviderEndpoint(endpoint, model.provider)) {
+                origins[_capsOrigin(endpoint)] = true;
+            }
+        });
+        Object.keys(origins).forEach(function (origin) {
+            if (!origin) return;
+            var known = again ? null : _cachedModelCatalog(origin);
+            if (known !== null && known !== undefined) _modelCatalogs[origin] = known;
+            else if (again || !(Date.now() - _modelCatalogSilent[origin] < _MODEL_CATALOG_RETRY_MS)) missing.push(origin);
+        });
+        _applyModelCatalogs();
+        if (!missing.length) return Promise.resolve();
+        var asked = Promise.all(missing.map(function (origin) {
+            return _fetchModelCatalog(origin).then(function (catalog) {
+                if (catalog !== null) _modelCatalogs[origin] = catalog;
+                else _modelCatalogSilent[origin] = Date.now();
+            });
+        })).then(_applyModelCatalogs).catch(function (error) {
+            _log('warn', '[ai-assistant][models] The list of available models could not be used.', error);
+        }).then(function () { if (_modelCatalogPending === asked) _modelCatalogPending = null; });
+        _modelCatalogPending = asked;
+        return asked;
+    }
+
+    /** After a refusal the proxy knows more than before: ask again. */
+    function _refreshModelsAfterFailure(error) {
+        var found = _safeErrorDiagnostic(error);
+        if (found && /^(?:PROXY_MODEL_NOT_ALLOWED|UPSTREAM_(?:OUT_OF_CREDIT|MODEL_NOT_AVAILABLE|AUTH_OR_ACCESS_REJECTED))$/.test(found.code)) {
+            _refreshModelCatalog(true);
+        }
     }
 
     /** Return the canonical runtime model list used by quick switching. */
@@ -27542,7 +27912,7 @@
     var _CAPS_TIMEOUT_MS = 3000;
 
     /** Largest discovery document accepted, in characters. */
-    var _CAPS_MAX_BYTES = 64 * 1024;
+    var _CAPS_MAX_BYTES = 256 * 1024;
 
     /**
      * Field names a discovery document may never claim.
@@ -30582,7 +30952,7 @@
             if (m.disabled) {
                 var soonEl = document.createElement('span');
                 soonEl.className = 'ai-assistant-panel-model-soon';
-                soonEl.textContent = 'coming soon';
+                soonEl.textContent = m._heldBack ? 'not available now' : 'coming soon';
                 meta.appendChild(soonEl);
             }
 
@@ -32795,6 +33165,7 @@
             revertBtn.disabled = !hasLocalChanges;
         }
 
+        bodyEl._refreshModelRow = _refreshManagedRow;
         function _refreshManagedRow(id) {
             if (!id || typeof buildRowFn !== 'function') return;
             var compiled = Array.isArray(_cfg().panelApiModels)
@@ -34079,7 +34450,7 @@
                         sheet.setAttribute('data-open', 'false');
                         try { block.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (_) {}
                     } else {
-                        _notify('Detailed feedback is available beside the original answer.', 'info');
+                        showNotification('Detailed feedback is available beside the original answer.', false);
                     }
                 });
                 qaActions.appendChild(edit);
@@ -34479,7 +34850,7 @@
                         if (res && res.status) review.status = res.status;
                         if (res && res.reviewRevision) review.reviewRevision = res.reviewRevision;
                         _refreshFeedbackWorkspace();
-                    }, function () { _notify('Feedback review status could not be refreshed.', 'error'); });
+                    }, function () { showNotification('Feedback review status could not be refreshed.', true); });
                 });
                 var withdraw = _feedbackWorkspaceButton('Withdraw feedback', '', 'danger');
                 withdraw.addEventListener('click', function () {
@@ -34487,7 +34858,7 @@
                         _clearFeedbackAfterWithdrawal(context.answerIndex, context.answerText || '', context.questionText || '');
                         _refreshFeedbackWorkspace();
                         _refreshActivityWorkspace();
-                    }, function () { _notify('Feedback could not be withdrawn.', 'error'); });
+                    }, function () { showNotification('Feedback could not be withdrawn.', true); });
                 });
                 manageActions.appendChild(check); manageActions.appendChild(withdraw);
                 lifecycle.appendChild(manageActions);
@@ -39850,6 +40221,7 @@
      * @returns {HTMLElement}
      */
     function createAIPanel() {
+        _refreshModelCatalog();
         var cfg         = _cfg();
         var title       = cfg.panelTitle       || 'AI Assistant';
         var placeholder = cfg.panelPlaceholder || 'Ask a question about this page\u2026';
@@ -43429,6 +43801,7 @@
     /** Slide the panel in (shared by toggleAIPanel and restoreAIPanel). */
     function _openAIPanel() {
         if (!_aiPanelEl) _aiPanelEl = createAIPanel();
+        else _refreshModelCatalog();
 
         // If was minimized, hide trigger first. The panel itself is now the
         // affordance, so the pill is hidden regardless of the reader's
@@ -49570,10 +49943,10 @@
         var entry = _generatedArtifactLedger[key];
         var refs = _generatedArtifactRefs[key] || [];
         var kept = [];
+        var stateLabel = _generatedArtifactStateLabel(entry);
         refs.forEach(function (ref) {
             if (!ref || !ref.el || !document.contains(ref.el)) return;
             kept.push(ref);
-            var stateLabel = _generatedArtifactStateLabel(entry);
             if (ref.meta) ref.meta.textContent = 'Latest r' + entry.revision + ' \u00b7 ' + stateLabel;
             ref.el.toggleAttribute('data-artifact-unavailable', !_generatedArtifactIsAvailable(entry));
             ref.el.setAttribute('aria-label', 'Open latest ' + entry.path + ', revision ' + entry.revision + ', ' + stateLabel);
@@ -50534,6 +50907,8 @@
         var rawResources = Array.isArray(attachmentPlan.resources) ? attachmentPlan.resources : [];
         if (!rawText && !attachmentText && !rawResources.length) return;
 
+        // The first question must not go to a model that is known to be gone.
+        await _refreshModelCatalog();
         var cfg = _cfg();
         var activeBeforePreflight = _getActiveModel(cfg);
         var localStubNoNetwork = _stubUsesLocalFallback(cfg, activeBeforePreflight);
@@ -50703,6 +51078,7 @@
                     _requestFailureDisplayText(err),
                     'error'
                 );
+                _refreshModelsAfterFailure(err);
             }
         } finally {
             var stillOwnsPanelRequest = _panelActiveRequestToken === requestToken;
@@ -50952,6 +51328,7 @@
                 ? prepared.redactionFindings : []
         };
         _announceRedaction(_redacted.findings);
+        _announceHiddenText(prepared && prepared.hiddenRemoved);
 
         // Scanned after redaction/privacy review so a removed key cannot itself
         // look like an opaque blob. Purely informational; fencing is authority.
@@ -51855,15 +52232,7 @@
     ].join('\n\n');
 
     function _localMirrorRedact(value) {
-        var text = String(value == null ? '' : value);
-        // Mirror display is persisted as an assistant turn, so redact the whole
-        // PEM block before the ordinary structured-secret pass can replace only
-        // its BEGIN marker.
-        text = text.replace(
-            /-----BEGIN (?:[A-Z ]+ )?PRIVATE KEY-----[\s\S]*?-----END (?:[A-Z ]+ )?PRIVATE KEY-----/g,
-            '[redacted:private_key_block]'
-        );
-        return _redactSecrets(text);
+        return _redactSecrets(String(value == null ? '' : value));
     }
 
     function _localMirrorSecurityLine(label, scan) {
@@ -52047,9 +52416,10 @@
             if (window.AI_ASSISTANT_MODEL_API) return;
             var bridge = {
                 listModels: function () {
+                    _refreshModelCatalog();
                     return _quickModelCandidates(_cfg()).map(_publicModelSnapshot).filter(Boolean);
                 },
-                getState: function () { return _publicModelState(); },
+                getState: function () { _refreshModelCatalog(); return _publicModelState(); },
                 selectModel: function (id) { return _selectQuickModel(String(id || '')); },
                 openPicker: function (opener) {
                     try {

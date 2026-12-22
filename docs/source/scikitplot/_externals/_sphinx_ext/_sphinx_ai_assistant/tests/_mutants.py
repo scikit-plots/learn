@@ -86,8 +86,9 @@ MUTANTS: list[dict[str, str]] = [
             "carrier set intact."
         ),
         "find": (
-            "/[\\u200B-\\u200F\\u202A-\\u202E\\u2060-\\u2064"
-            "\\u2066-\\u2069\\uFEFF]/g"
+            "/[\\u034F\\u061C\\u180E\\u200B-\\u200F\\u202A-\\u202E\\u2060-\\u206F"
+            "\\uFE00-\\uFE0D\\uFEFF\\uFFF9-\\uFFFB\\u{E0000}-\\u{E007F}"
+            "\\u{E0100}-\\u{E01EF}]/gu"
         ),
         "replace": "/[\\u200B]/g",
         "harness": "_static/ai_assistant/test_untrusted_context.mjs",
@@ -137,8 +138,8 @@ MUTANTS: list[dict[str, str]] = [
             "The placeholder tells the model what sort of thing was removed so "
             "it can answer sensibly; a bare marker tells it nothing."
         ),
-        "find": "                return '[redacted:' + spec.name + ']';",
-        "replace": "                return '[redacted]';",
+        "find": "            out.push('[redacted:' + range.name + ']');",
+        "replace": "            out.push('[redacted]');",
         "harness": "_static/ai_assistant/test_untrusted_context.mjs",
     },
     {
@@ -147,8 +148,8 @@ MUTANTS: list[dict[str, str]] = [
             "A pattern that fires on prose mangles the documentation it is "
             "protecting, and a redactor that does that gets switched off."
         ),
-        "find": "{ name: 'openai_key',         re: /\\bsk-[A-Za-z0-9]{20,}\\b/g },",
-        "replace": "{ name: 'openai_key',         re: /\\bsk-[A-Za-z0-9]{2,}\\b/g },",
+        "find": "[A-Za-z0-9_\\-]{20,}|[A-Za-z0-9]{20,}\\b)/g },",
+        "replace": "[A-Za-z0-9_\\-]{20,}|[A-Za-z0-9]{2,}\\b)/g },",
         "harness": "_static/ai_assistant/test_untrusted_context.mjs",
     },
     # ── Detection ─────────────────────────────────────────────────────────
@@ -1400,6 +1401,20 @@ MUTANTS: list[dict[str, str]] = [
         "find": "            boundarySelector: '.ai-assistant-panel',",
         "replace": "",
         "harness": "_static/ai_assistant/test_working_file_binding.mjs",
+    },
+    {
+        "id": "stop-fails-before-it-ends-the-request",
+        "why": "An unknown name here kept Stop from ending the request for three months; the answer ran on and was paid for. Tests that looked for text in the source stayed green.",
+        "find": "        if (sendBtn) sendBtn.disabled = _attachmentStagePending > 0;\n        _updateAttachmentStageUi();",
+        "replace": "        if (opts && sendBtn) sendBtn.disabled = false;\n        _updateAttachmentStageUi();",
+        "harness": "_static/ai_assistant/test_stop_and_menu_boundary.mjs",
+    },
+    {
+        "id": "menu-ignores-its-boundary",
+        "why": "The answer menu asks for the whole panel; clamped to a short conversation its last rows cannot be reached.",
+        "find": "        var body = (options && options.boundarySelector)",
+        "replace": "        var body = (false)",
+        "harness": "_static/ai_assistant/test_stop_and_menu_boundary.mjs",
     },
     {
         "id": "menu-covers-the-composer",

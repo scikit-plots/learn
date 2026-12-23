@@ -1,8 +1,8 @@
 {
   "repository": "https://github.com/scikit-plots/scikit-plots",
-  "version": "e5c2246cba59fd4c8e29c5785e5cbdd4bc792c8a",
-  "commit_hash": "e5c2246cba59fd4c8e29c5785e5cbdd4bc792c8a",
+  "version": "ca75e4b75fe4562348f9c869f56ce86ae558fdae",
+  "commit_hash": "ca75e4b75fe4562348f9c869f56ce86ae558fdae",
   "tree_mode": "sha256-tree-v1",
-  "tree_hash": "ed44a496bf24444202f388731da4a8b34f9f3cf160d9050736a5e85432423f5d",
-  "generated_utc": "2026-12-23T00:44:28Z"
+  "tree_hash": "babdfbb17da0e5130f287c1a1bcc0be8f9a2280b369bda4c2d6ed72101ecd61b",
+  "generated_utc": "2026-12-23T00:54:45Z"
 }

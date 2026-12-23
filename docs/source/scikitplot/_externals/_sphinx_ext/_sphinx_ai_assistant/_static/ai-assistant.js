@@ -6179,9 +6179,16 @@
                         if (kind === 'video') {
                             // Same embed→watch mapping as the build-time path,
                             // driven by the table the server sent.
-                            var mapped = _videoLink(href);
+                            var player = node.getAttribute('data-frame');
+                            var mapped = _videoLink(player || href);
                             text = mapped[0];
-                            href = mapped[1];
+                            if (player) {
+                                // It leads to the video already, and it has its name.
+                                var name = node.querySelector('.sk-player-title');
+                                if (name) text = name.textContent.trim().replace(/[[\]\\]/g, '\\$&') + ' (' + text + ')';
+                            } else {
+                                href = mapped[1];
+                            }
                         }
                         return '\n[' + text + '](' + href + ')\n';
                     }
@@ -30386,10 +30393,27 @@
      * @type {string}
      */
     var _REASONING_UNSUPPORTED_NOTE =
-        'The active model has no safe declared mapping for these settings, so '
-      + 'requests use the provider\u2019s defaults and the controls stay inactive. '
-      + 'Declare support for the model and configure a validated mapping below '
-      + 'or in conf.py when the proxy is known to forward it.';
+        'The service of this model cannot take these settings as they are now, so it '
+      + 'uses its own. \u201cCustomize\u201d says how it gets them.';
+
+    /**
+     * Which of the two settings to show for a model.
+     *
+     * One that it does not offer is not shown. One that it is said to offer, but
+     * whose request fields are missing or failed, is: that can be repaired there.
+     *
+     * @param {Object|null} model The active model.
+     * @param {Object} support Result of :func:`_reasoningSupport`.
+     * @returns {{effort: boolean, thinking: boolean}}
+     */
+    function _reasoningShown(model, support) {
+        var said = (model && model.reasoning && typeof model.reasoning === 'object') ? model.reasoning : {};
+        var failed = support.source === 'fallback';
+        return {
+            effort: support.effort || failed || said.effort === true,
+            thinking: support.thinking || failed || said.thinking === true
+        };
+    }
 
     var _EFFORT_NOTE =
         'Higher effort means more thorough answers, but each reply takes '
@@ -30447,54 +30471,6 @@
         }
         return _EFFORT_LEVELS[0];
     }
-
-    /**
-     * Coming-soon feature placeholders shown in the model sheet footer.
-     *
-     * Each object carries:
-     *   ``label`` – feature name (also used as lookup key in _FUTURE_ICONS).
-     *   ``desc``  – one-sentence description.
-     *
-     * Extend by appending here.  Icons are resolved via ``_FUTURE_ICONS`` below.
-     */
-    var _FUTURE_FEATURES = [
-        { label: 'Temperature',    desc: 'Creativity vs. precision dial' },
-        { label: 'Context window', desc: 'Set max tokens for context' },
-        { label: 'Tool routing',   desc: 'Enable or disable individual tools' },
-        { label: 'System prompt',  desc: 'Per-session custom instructions' },
-    ];
-
-    /**
-     * SVG icon map for coming-soon feature items.
-     *
-     * Each value must be safe inner-HTML (no user content, only hardcoded SVG
-     * paths).  Unmapped labels fall back to ``ICONS.model`` so every item
-     * always shows an icon.
-     */
-    var _FUTURE_ICONS = {
-        'Temperature':
-            '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"' +
-            ' stroke-linecap="round" stroke-linejoin="round">' +
-            '<circle cx="12" cy="12" r="3"/>' +
-            '<path d="M12 1v4m0 14v4M4.22 4.22l2.83 2.83m9.9 9.9 2.83 2.83' +
-            'M1 12h4m14 0h4M4.22 19.78l2.83-2.83m9.9-9.9 2.83-2.83"/></svg>',
-        'Context window':
-            '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"' +
-            ' stroke-linecap="round" stroke-linejoin="round">' +
-            '<path d="M8 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h3' +
-            'm8-18h3a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-3m-4-9H9m6 4H9m6-8H9"/></svg>',
-        'Tool routing':
-            '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"' +
-            ' stroke-linecap="round" stroke-linejoin="round">' +
-            '<line x1="4" y1="6" x2="20" y2="6"/>' +
-            '<line x1="4" y1="12" x2="20" y2="12"/>' +
-            '<line x1="4" y1="18" x2="12" y2="18"/></svg>',
-        'System prompt':
-            '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"' +
-            ' stroke-linecap="round" stroke-linejoin="round">' +
-            '<path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/>' +
-            '<path d="m18.5 2.5 3 3-10 10H8v-3.5l10.5-9.5z"/></svg>',
-    };
 
     // ── Effort: sessionStorage-backed persistence ──────────────────────────────
 
@@ -31681,9 +31657,6 @@
         // read past the control.
         effortSeg.setAttribute('aria-describedby', 'ai-assistant-panel-effort-note');
         _supportSinks.push(function (support) {
-            // Inert, not hidden. Hiding the control would leave a reader who
-            // has seen it elsewhere wondering where it went; showing it inert
-            // with the note above states the situation and names the fix.
             effortSeg.dataset.unsupported = support.effort ? 'false' : 'true';
             var note = document.getElementById('ai-assistant-panel-effort-note');
             if (note) {
@@ -31829,8 +31802,10 @@
         effortSection.appendChild(effortSeg);
         effortSection.appendChild(effortDesc);
         effortSection.appendChild(effortEditLaunch);
-        sheet.appendChild(effortSection);
-        sheet.appendChild(effortEditor.section);
+        var effortBlock = document.createElement('div');
+        effortBlock.appendChild(effortSection);
+        effortBlock.appendChild(effortEditor.section);
+        sheet.appendChild(effortBlock);
 
         // Registered so a later runtime override (Save in the editor, the
         // public setEffortLevels API, or resetEffortLevels) can redraw THIS
@@ -32066,53 +32041,25 @@
         thinkingSection.appendChild(thinkingRow);
         thinkingSection.appendChild(budgetArea);
         thinkingSection.appendChild(thinkingEditLaunch);
-        sheet.appendChild(thinkingSection);
-        sheet.appendChild(thinkingEditor.section);
+        var thinkingBlock = document.createElement('div');
+        thinkingBlock.appendChild(thinkingSection);
+        thinkingBlock.appendChild(thinkingEditor.section);
+        sheet.appendChild(thinkingBlock);
 
-        // ── §C  Coming-soon feature placeholders ───────────────────────────────
-
-        var futureSection = _buildSheetSection('Coming soon');
-
-        var futureList = document.createElement('div');
-        futureList.className = 'ai-assistant-panel-future-list';
-        // Entire section is decorative — no interactive targets inside.
-        futureList.setAttribute('aria-hidden', 'true');
-
-        _FUTURE_FEATURES.forEach(function (f) {
-            var item = document.createElement('div');
-            item.className = 'ai-assistant-panel-future-item';
-
-            var icon = document.createElement('span');
-            icon.className = 'ai-assistant-panel-future-icon';
-            // Only hardcoded SVG — no user content reaches innerHTML here.
-            icon.innerHTML = _FUTURE_ICONS[f.label] || ICONS.model;
-
-            var text = document.createElement('div');
-            text.className = 'ai-assistant-panel-future-text';
-
-            var name = document.createElement('div');
-            name.className = 'ai-assistant-panel-future-name';
-            name.textContent = f.label;       // textContent — XSS-safe.
-
-            var sub = document.createElement('div');
-            sub.className = 'ai-assistant-panel-future-sub';
-            sub.textContent = f.desc;         // textContent — XSS-safe.
-
-            text.appendChild(name);
-            text.appendChild(sub);
-
-            var badge = document.createElement('span');
-            badge.className = 'ai-assistant-panel-future-badge';
-            badge.textContent = 'Soon';
-
-            item.appendChild(icon);
-            item.appendChild(text);
-            item.appendChild(badge);
-            futureList.appendChild(item);
+        // A setting that has no effect is one line here, not a dead control, so
+        // that a reader who saw it with another model knows where it went.
+        var missingNote = document.createElement('p');
+        missingNote.className = 'ai-assistant-panel-reasoning-missing';
+        sheet.appendChild(missingNote);
+        _supportSinks.push(function (support) {
+            var shown = _reasoningShown(_getActiveModel(_cfg()), support);
+            effortBlock.hidden = !shown.effort;
+            thinkingBlock.hidden = !shown.thinking;
+            missingNote.hidden = shown.effort && shown.thinking;
+            missingNote.textContent = (shown.effort ? 'Thinking is' : shown.thinking ? 'Effort is' : 'Effort and Thinking are')
+                + ' not set up for this model. If its service offers it, turn it on with \u201cEdit\u201d at the model.';
         });
 
-        futureSection.appendChild(futureList);
-        sheet.appendChild(futureSection);
 
         /**
          * Re-resolve support and push it into every dependent control.
@@ -34165,19 +34112,12 @@
 
         // ── Reasoning capabilities ────────────────────────────────────────
         //
-        // Keep the model editor about the MODEL, not the provider wire format.
-        // A custom model only declares two booleans here: whether Effort and
-        // Thinking are available. Field names, payload modes and budget rules
-        // belong to the dedicated Effort / Thinking sections, where they can
-        // be validated and changed without mixing API plumbing into model
-        // identity/metadata.
-        function _boolCapabilitySelect() {
+        // The form asks what the model can do, in words. Names of request fields and
+        // the limits of the budget belong to the Effort and Thinking sections.
+        function _capabilitySelect(offered) {
             var sel = document.createElement('select');
             sel.className = 'ai-assistant-panel-custom-select';
-            [
-                ['false', 'Not supported'],
-                ['true',  'Supported']
-            ].forEach(function (pair) {
+            [['false', 'Not supported']].concat(offered).forEach(function (pair) {
                 var opt = document.createElement('option');
                 opt.value = pair[0];
                 opt.textContent = pair[1];
@@ -34187,8 +34127,13 @@
             return sel;
         }
 
-        var effortSel   = _boolCapabilitySelect();
-        var thinkingSel = _boolCapabilitySelect();
+        var effortSel   = _capabilitySelect([['true', 'Supported']]);
+        // The kind belongs to it: without one the request cannot say it.
+        var thinkingSel = _capabilitySelect([
+            ['adaptive', 'Supported: the model decides how much'],
+            ['budget', 'Supported: with a limit in tokens'],
+            ['boolean', 'Supported: on or off']
+        ]);
         var _editingReasoningBase = undefined;
 
         /**
@@ -34211,7 +34156,11 @@
                     });
             }
             spec.effort = effortSel.value === 'true';
-            spec.thinking = thinkingSel.value === 'true';
+            spec.thinking = thinkingSel.value !== 'false';
+            if (spec.thinking) {
+                spec.thinkingMode = thinkingSel.value;
+                if (typeof spec.thinkingParam !== 'string') spec.thinkingParam = 'thinking';
+            }
             return spec;
         }
 
@@ -34224,19 +34173,11 @@
          */
         function _setReason(value, model) {
             _editingReasoningBase = value;
-            if (value === true || value === false) {
-                effortSel.value = value ? 'true' : 'false';
-                thinkingSel.value = value ? 'true' : 'false';
-                return;
-            }
-            if (value && typeof value === 'object') {
+            if (value === true || (value && typeof value === 'object')) {
                 var live = _reasoningSupport(model || null, _cfg());
-                effortSel.value = (typeof value.effort === 'boolean')
-                    ? (value.effort ? 'true' : 'false')
-                    : (live.effort ? 'true' : 'false');
-                thinkingSel.value = (typeof value.thinking === 'boolean')
-                    ? (value.thinking ? 'true' : 'false')
-                    : (live.thinking ? 'true' : 'false');
+                var has = function (name) { return typeof value[name] === 'boolean' ? value[name] : live[name]; };
+                effortSel.value = has('effort') ? 'true' : 'false';
+                thinkingSel.value = has('thinking') ? (value.thinkingMode || live.thinkingMode || 'boolean') : 'false';
                 return;
             }
             effortSel.value = 'false';
@@ -34492,6 +34433,35 @@
         // form does not.
         var _editingId = '';
         var _editingBuiltin = false;
+        // What was typed and not saved, by the id of the model; '' is a new one.
+        // It comes back with its form, until that is saved or cancelled.
+        var _drafts = Object.create(null);
+        var _untouched = '';
+        var _formFields = [idInp, labelInp, provSel, modelInp, descInp, urlInp, effortSel, thinkingSel];
+
+        function _formState() {
+            return {
+                values: _formFields.map(function (field) { return field.value; }),
+                extra: Array.prototype.map.call(customFieldsWrap.children, function (row) {
+                    return { label: row._fieldNameInput.value, value: row._fieldValueInput.value, display: row._fieldDisplaySelect.value };
+                })
+            };
+        }
+
+        function _keepDraft() {
+            var state = _formState();
+            if (JSON.stringify(state) === _untouched) delete _drafts[_editingId];
+            else _drafts[_editingId] = state;
+        }
+
+        /** The form is filled as stored: put back what was typed over it. */
+        function _bringDraft() {
+            _untouched = JSON.stringify(_formState());
+            var draft = _drafts[_editingId];
+            if (!draft) return;
+            _formFields.forEach(function (field, i) { field.value = draft.values[i]; });
+            _setCustomFields(draft.extra);
+        }
 
         /** Open/close the shared inline editor without destroying its draft. */
         function _setEditorOpen(open) {
@@ -34515,6 +34485,7 @@
          * @param {boolean} isBuiltin True when defined in conf.py.
          */
         function _loadIntoForm(m, isBuiltin) {
+            _keepDraft();
             _editingId = m.id;
             _editingBuiltin = !!isBuiltin;
 
@@ -34530,6 +34501,7 @@
             urlInp.value = m.info_url || '';
             _setReason(m.reasoning, m);
             _setCustomFields(m.custom_fields);
+            _bringDraft();
 
             editorTitle.textContent = 'Edit model';
             editorHint.textContent = m.label || m.id;
@@ -34544,7 +34516,7 @@
             labelInp.focus();
         }
 
-        /** Return the form to add-mode without changing disclosure visibility. */
+        /** Back to the form of a new model, with its draft. The caller keeps or ends the one of the model that was edited. */
         function _exitEditMode() {
             _editingId = '';
             _editingBuiltin = false;
@@ -34559,6 +34531,7 @@
             thinkingSel.value = 'false';
             _editingReasoningBase = undefined;
             _clearCustomFields();
+            _bringDraft();
             editorTitle.textContent = 'Custom Models';
             editorHint.textContent = 'Local model definitions and overrides';
             addBtn.textContent = '+ Add model';
@@ -34568,13 +34541,19 @@
             _updateCount();
         }
 
-        cancelBtn.addEventListener('click', function () {
+        /** Saved, cancelled, or gone: nothing of this edit comes back. */
+        function _endEdit() {
+            delete _drafts[_editingId];
             _exitEditMode();
+        }
+
+        cancelBtn.addEventListener('click', function () {
+            _endEdit();
             _setEditorOpen(false);
         });
 
         newModelBtn.addEventListener('click', function () {
-            _exitEditMode();
+            if (_editingId) { _keepDraft(); _exitEditMode(); }
             _setEditorOpen(true);
             idInp.focus();
         });
@@ -34597,12 +34576,21 @@
             var d = ev && ev.detail;
             if (!d || typeof d.id !== 'string' || !d.id) return;
 
-            if (_editingId === d.id) {
-                _exitEditMode();
-                _setEditorOpen(false);
-            }
+            _forgetEdit(d.id);
             _updateCount();
         });
+
+        // Reset in the row of the model.
+        (typeof _assistantEvents !== 'undefined' ? _assistantEvents : document).addEventListener('ai-assistant-model-change', function (ev) {
+            if (ev && ev.detail && ev.detail.reason === 'override-reset') _forgetEdit(ev.detail.id);
+        });
+
+        function _forgetEdit(id) {
+            if (id) delete _drafts[id];
+            if (!id || _editingId !== id) return;
+            _exitEditMode();
+            _setEditorOpen(false);
+        }
 
         /** Build every row anew from the store; a hidden one keeps its place. */
         function _redrawRows() {
@@ -34664,6 +34652,8 @@
                 .forEach(function (id) { _clearReasoningCircuit({ id: id }); });
             // The starting point of the site, with the model it begins with.
             _forgetActiveModel();
+            if (!_editingId) _keepDraft();
+            _drafts = _drafts[''] ? { '': _drafts[''] } : Object.create(null);
             _exitEditMode();
             _setEditorOpen(false);
             _redrawRows();
@@ -34681,7 +34671,7 @@
 
         resetBtn.addEventListener('click', function () {
             if (!_editingId) return;
-            // Capture BEFORE _exitEditMode() resets _editingId to ''.
+            // Capture BEFORE _endEdit() resets _editingId to ''.
             var resetId = _editingId;
             _MODEL_STORE.clearOverride(resetId);
             _clearReasoningCircuit({ id: resetId });
@@ -34712,7 +34702,7 @@
                     }
                 }
             }
-            _exitEditMode();
+            _endEdit();
             _setEditorOpen(false);
             // Announce so every surface re-reads the now-restored definition.
             try {
@@ -34839,7 +34829,7 @@
                     return;
                 }
                 // Capture the id AND the builtin flag BEFORE exiting edit
-                // mode: _exitEditMode() resets both _editingId and
+                // mode: _endEdit() resets both _editingId and
                 // _editingBuiltin, and reading them afterward for the row
                 // patch / event below would silently no-op or dispatch an
                 // empty id, which every listener that falls back to `d.id`
@@ -34847,7 +34837,7 @@
                 // blank text.
                 var editedId = _editingId;
                 _clearReasoningCircuit({ id: editedId });
-                _exitEditMode();
+                _endEdit();
                 _setEditorOpen(false);
                 // Rebuild the live row from the canonical stored definition so
                 // label/provider/custom metadata changes are visible immediately.
@@ -34909,22 +34899,7 @@
                 reloadNote.style.display = '';
             }
 
-            _updateCount();
-
-            // Clear form fields for the next entry.
-            idInp.value    = '';
-            labelInp.value = '';
-            modelInp.value = '';
-            descInp.value  = '';
-            urlInp.value   = '';
-            provSel.value  = 'custom';
-            effortSel.value = 'false';
-            thinkingSel.value = 'false';
-            _editingReasoningBase = undefined;
-            _clearCustomFields();
-            editorTitle.textContent = 'Custom Models';
-            editorHint.textContent = 'Local model definitions and overrides';
-            _updateCount();
+            _endEdit();
         });
 
         // ── Enter key submits the form from any text field ────────────────────
@@ -34936,6 +34911,8 @@
                 }
             });
         });
+
+        _bringDraft();
 
         // ── Append to scroll container ────────────────────────────────────────
         scrollEl.appendChild(section);
@@ -41845,9 +41822,7 @@
         attachmentDropIcon.setAttribute('aria-hidden', 'true');
         attachmentDropIcon.innerHTML = ICONS.upload;
         var attachmentDropTitle = document.createElement('strong');
-        attachmentDropTitle.textContent = 'Drop files to add';
         var attachmentDropHint = document.createElement('span');
-        attachmentDropHint.textContent = 'Up to ' + _ATTACHMENT_MAX_FILES + ' staged files · folders and ZIPs inventory first · bounded safe text may be included only when you send';
         attachmentDropCard.appendChild(attachmentDropIcon);
         attachmentDropCard.appendChild(attachmentDropTitle);
         attachmentDropCard.appendChild(attachmentDropHint);
@@ -42252,7 +42227,7 @@
         uploadItem.setAttribute('role', 'menuitem');
         uploadItem.setAttribute('aria-keyshortcuts', 'Alt+U');
         uploadItem.innerHTML = '<span class="ai-assistant-panel-attach-menu-icon" aria-hidden="true">' + ICONS.upload + '</span>' +
-            '<span class="ai-assistant-panel-attach-menu-copy"><strong>Add files or photos</strong><small>Choose files or drag them into the assistant. Bounded safe text may be included on send; other files stay local.</small></span>' +
+            '<span class="ai-assistant-panel-attach-menu-copy"><strong>Add files or photos</strong><small>Or drag them in. They go with your question when you send it, if the model can read them.</small></span>' +
             '<span class="ai-assistant-panel-attach-menu-shortcut" aria-hidden="true"><kbd>Alt</kbd><kbd>U</kbd></span>';
         attachMenu.appendChild(uploadItem);
 
@@ -42261,7 +42236,7 @@
         folderItem.className = 'ai-assistant-panel-attach-menu-item';
         folderItem.setAttribute('role', 'menuitem');
         folderItem.innerHTML = '<span class="ai-assistant-panel-attach-menu-icon" aria-hidden="true">' + ICONS.plus + '</span>' +
-            '<span class="ai-assistant-panel-attach-menu-copy"><strong>Add folder</strong><small>Inventory a folder locally, then explicitly choose which files to stage. No file contents are read during inventory.</small></span>';
+            '<span class="ai-assistant-panel-attach-menu-copy"><strong>Add folder</strong><small>Choose which of its files to add. None is read before that.</small></span>';
         attachMenu.appendChild(folderItem);
 
         // Skills — inline submenu before Integration.  The disclosure mirrors
@@ -42325,8 +42300,14 @@
         integrationItem.className = 'ai-assistant-panel-attach-menu-item';
         integrationItem.setAttribute('role', 'menuitem');
         integrationItem.innerHTML = '<span class="ai-assistant-panel-attach-menu-icon" aria-hidden="true">' + ICONS.plus + '</span>' +
-            '<span class="ai-assistant-panel-attach-menu-copy"><strong>Page attachment hook</strong><small>Optional same-origin integration for documentation authors.</small></span>';
+            '<span class="ai-assistant-panel-attach-menu-copy"><strong>Page attachment hook</strong><small>Tell the scripts of this page that you want to add something.</small></span>';
         attachMenu.appendChild(integrationItem);
+
+        // It only sends an event to the scripts of the page, so it is there only
+        // while the reader lets the page have such events.
+        function _syncIntegrationItem() {
+            integrationLabel.hidden = integrationItem.hidden = !_feedbackDomIntegrationEnabled;
+        }
 
         function _setAttachSkillsOpen(open, focusChild) {
             if (!skillsItem || !skillsSubmenu) return;
@@ -42403,6 +42384,7 @@
         function _openAttachMenu() {
             _closeSlashCommandPalette(false);
             _syncCurrentPageAttachMenuItem();
+            _syncIntegrationItem();
             _positionAttachMenu();
             attachMenu.hidden = false;
             attachMenu.setAttribute('data-open', 'true');
@@ -42825,10 +42807,7 @@
         folderItem.addEventListener('click', _openFolderPicker);
         integrationItem.addEventListener('click', function () {
             _closeAttachMenu(false);
-            if (!_feedbackDomIntegrationEnabled) {
-                showNotification('Attachment integration is off. Enable page integration events first.', false);
-                return;
-            }
+            if (!_feedbackDomIntegrationEnabled) return;
             panel.dispatchEvent(new CustomEvent('ai-assistant-attach', {
                 detail: { kind: 'page-integration' }, bubbles: true, cancelable: true,
             }));
@@ -42905,10 +42884,10 @@
             _positionAttachmentDropOverlay();
             var full = _composerAttachments.length >= _ATTACHMENT_MAX_FILES;
             attachmentDropOverlay.setAttribute('data-full', full ? 'true' : 'false');
-            attachmentDropTitle.textContent = full ? 'Composer full · ZIP/folder inventory still available' : 'Drop files, folders, or ZIPs';
+            attachmentDropTitle.textContent = full ? 'No room for more files' : 'Drop files, folders, or ZIPs';
             attachmentDropHint.textContent = full
-                ? 'Direct files need a free slot. You may still inspect a folder or ZIP inventory, then remove files before importing selected entries.'
-                : 'Up to ' + _ATTACHMENT_MAX_FILES + ' staged files · folders and ZIPs inventory first · bounded safe text may be included only when you send';
+                ? 'Remove some first. You can still drop a folder and look into it.'
+                : 'Up to ' + _ATTACHMENT_MAX_FILES + ' files. Nothing is sent before you press Send.';
             attachmentDropOverlay.hidden = false;
             panel.setAttribute('data-attachment-drag', 'true');
         }

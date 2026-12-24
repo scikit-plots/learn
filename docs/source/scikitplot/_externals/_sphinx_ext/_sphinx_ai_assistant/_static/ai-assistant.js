@@ -629,7 +629,19 @@
             return 'The AI endpoint rejected the request (HTTP ' + d.status + '). Check model and proxy configuration.';
         }
         if (d.code === 'AI_NETWORK_ERROR') {
-            return 'The browser could not reach the AI endpoint. Check network access, CORS, and Endpoint Configuration.';
+            return 'The connection broke before an answer came. Your question may have arrived.';
+        }
+        if (d.code === 'AI_OFFLINE') {
+            return 'You are offline. The connection broke before an answer came.';
+        }
+        if (d.code === 'AI_SERVICE_OFF') {
+            return 'The AI service does not answer. It may still be starting.';
+        }
+        if (d.code === 'AI_SITE_REFUSED') {
+            return 'The AI service does not answer this site. It may still be starting, or its owner has to add ' + new URL(_pageUrl()).host + '.';
+        }
+        if (d.code === 'AI_PAGE_ON_DISK') {
+            return 'This page is opened from disk. The AI service answers web sites only.';
         }
         if (d.code === 'AI_ENDPOINT_NOT_CONFIGURED') {
             return 'API mode is enabled, but no AI proxy endpoint is configured. Open Endpoint Configuration and add one.';
@@ -1873,6 +1885,7 @@
         terms:    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="9" y1="13" x2="15" y2="13"/><line x1="9" y1="17" x2="15" y2="17"/></svg>',
         share:    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>',
         menu:     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>',
+        offline:  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 3l18 18M8.5 16.5a5 5 0 0 1 7 0M5 12.6a10 10 0 0 1 5-2.6M19 12.6a10 10 0 0 0-2-1.5M12 20h.01"/></svg>',
         info:     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>',
         chevronDown: '<svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>',
         // ── UI-improvement additions ──────────────────────────────────────────
@@ -6326,12 +6339,10 @@
                     // reader asked for the canonical file; giving them the
                     // browser conversion without saying so would defeat the
                     // reason they switched.
-                    showNotification(
-                        'No published Markdown for this page. Switch Copy to page mode to copy the rendered page instead.',
-                        true
-                    );
+                    showProblem(
+                        'No published Markdown for this page. Switch Copy to page mode to copy the rendered page instead.');
                 } else {
-                    showNotification('Failed to convert page to Markdown.', true);
+                    showProblem('Failed to convert page to Markdown.');
                 }
             });
     }
@@ -6345,11 +6356,11 @@
         try {
             var providers = (_cfg().providers) || {};
             var provider  = providers[providerKey];
-            if (!provider) { showNotification('AI provider "' + providerKey + '" not configured.', true); return; }
+            if (!provider) { showProblem('AI provider "' + providerKey + '" not configured.'); return; }
 
             var promptTpl = typeof provider.prompt_template === 'string' ? provider.prompt_template : 'Read this documentation page: {url}';
             var urlTpl    = typeof provider.url_template    === 'string' ? provider.url_template    : null;
-            if (!urlTpl)  { showNotification('AI provider "' + providerKey + '" has no url_template.', true); return; }
+            if (!urlTpl)  { showProblem('AI provider "' + providerKey + '" has no url_template.'); return; }
 
             var prompt = promptTpl.replace('{url}', getMarkdownUrl());
             var aiUrl  = urlTpl.replace('{prompt}', encodeURIComponent(prompt));
@@ -6360,7 +6371,7 @@
             // (javascript:, data:, blob:, vbscript:, …) must be rejected.
             if (!/^https?:\/\//i.test(aiUrl)) {
                 _log('error', 'AI Assistant: Blocked unsafe URL scheme in provider "' + providerKey + '":', aiUrl.slice(0, 50));
-                showNotification('AI provider URL is not a valid HTTP(S) address.', true);
+                showProblem('AI provider URL is not a valid HTTP(S) address.');
                 return;
             }
 
@@ -6368,7 +6379,7 @@
             closeDropdown();
         } catch (err) {
             _log('error', 'AI Assistant: Failed to open AI chat:', err);
-            showNotification('Failed to open AI chat. Please try again.', true);
+            showProblem('Failed to open AI chat. Please try again.');
         }
     }
 
@@ -6376,7 +6387,7 @@
         try {
             var mcpTools = (_cfg().mcp_tools) || {};
             var tool     = mcpTools[toolKey];
-            if (!tool)   { showNotification('MCP tool configuration not found.', true); return; }
+            if (!tool)   { showProblem('MCP tool configuration not found.'); return; }
 
             if (tool.type === 'claude_desktop') {
                 var mcpbUrl = (typeof tool.mcpb_url === 'string') ? tool.mcpb_url.trim() : '';
@@ -6384,17 +6395,17 @@
                 // Reject javascript:, data:, blob:, ftp:, or any other scheme before
                 // triggering a file download — prevents malicious package substitution.
                 if (!mcpbUrl) {
-                    showNotification('MCP tool "' + toolKey + '" has no mcpb_url.', true);
+                    showProblem('MCP tool "' + toolKey + '" has no mcpb_url.');
                     return;
                 }
                 if (!/^(?:mcpb|https):\/\//i.test(mcpbUrl)) {
                     _log('error', 'AI Assistant: Blocked unsafe mcpb_url scheme for tool "' + toolKey + '":', mcpbUrl.slice(0, 60));
-                    showNotification('MCP tool download URL must use mcpb:// or https://.', true);
+                    showProblem('MCP tool download URL must use mcpb:// or https://.');
                     return;
                 }
                 var urlPath;
                 try { urlPath = new URL(mcpbUrl).pathname; }
-                catch (_urlErr) { showNotification('MCP tool "' + toolKey + '" has an invalid mcpb_url.', true); return; }
+                catch (_urlErr) { showProblem('MCP tool "' + toolKey + '" has an invalid mcpb_url.'); return; }
                 var a = document.createElement('a');
                 a.href = mcpbUrl;
                 a.download = urlPath.split('/').pop() || (toolKey + '.zip');
@@ -6431,10 +6442,10 @@
             }
 
             _log('warn', 'AI Assistant: Unknown MCP tool type:', tool.type);
-            showNotification('Unknown MCP tool type: ' + tool.type, true);
+            showProblem('Unknown MCP tool type: ' + tool.type);
         } catch (err) {
             _log('error', 'AI Assistant: Failed to install MCP tool:', err);
-            showNotification('Failed to install MCP tool. Please try again.', true);
+            showProblem('Failed to install MCP tool. Please try again.');
         }
     }
 
@@ -6468,7 +6479,7 @@
     function _printWithHeader() {
         var bridgeRequest = _isolationRequest('page.print', null);
         if (bridgeRequest) {
-            bridgeRequest.catch(function () { showNotification('Host-page print request was denied.', true); });
+            bridgeRequest.catch(function () { showProblem('Host-page print request was denied.'); });
             return;
         }
         var contentSel = (_cfg().content_selector) || 'article';
@@ -6559,8 +6570,8 @@
         if (!text) return Promise.resolve(false);
         return _copyText(text).then(function (copied) {
             if (!copied) {
-                showNotification('Not copied: your browser did not allow it. ' +
-                    'Press the button again, or select the text and copy it yourself.', true);
+                showProblem('Not copied: your browser did not allow it. ' +
+                    'Press the button again, or select the text and copy it yourself.');
                 return false;
             }
             if (message) showNotification(message);
@@ -6695,18 +6706,28 @@
     }
 
     /**
-     * Show a short message.
+     * Tell the reader news: what they asked for is done, or on its way.
      *
      * @param {string} message
-     * @param {boolean} [isError]
      * @param {number} [duration]  Milliseconds, for news that the reader does
      *     not expect; by default as long as the text needs.
      */
-    function showNotification(message, isError, duration) {
-        var region = _notificationRegion(isError);
+    function showNotification(message, duration) { _showMessage(message, false, duration); }
+
+    /**
+     * Tell the reader about a problem: what they asked for did not happen or only in
+     * part, or something of theirs is lost or may get lost. A screen reader says it at once.
+     *
+     * @param {string} message
+     */
+    function showProblem(message) { _showMessage(message, true); }
+
+    /** Only for the two above: at a call, a bare true or false does not say what it means. */
+    function _showMessage(message, isProblem, duration) {
+        var region = _notificationRegion(isProblem);
         _placeNotifications(region.parentNode);
         var el = document.createElement('div');
-        el.className = 'ai-assistant-notification' + (isError ? ' error' : '');
+        el.className = 'ai-assistant-notification' + (isProblem ? ' error' : '');
         el.textContent = message;
         setTimeout(function () {
             // The same message again takes the place of the first. Two would cover the
@@ -8983,14 +9004,14 @@
                 var msg = res.status === 409
                     ? 'The previous feedback review is closed or merged. Your rating remains local; open Feedback to start a follow-up review.'
                     : 'Your rating was saved locally, but the maintainer feedback review could not be updated.';
-                showNotification(msg, true);
+                showProblem(msg);
                 _refreshFeedbackThanksIfVisible(answerIndex, answerText, questionText, cfg);
                 return;
             }
             if (res && res.reason === 'unchanged') {
-                showNotification('Feedback review already contains this exact rating and note. No duplicate commit was created.', false);
+                showNotification('Feedback review already contains this exact rating and note. No duplicate commit was created.');
             } else if (res && !res.skipped) {
-                showNotification((res.reviewUpdate === 'updated' ? 'Feedback review updated' : 'Feedback submitted for maintainer review') + ' · revision ' + (res.reviewRevision || 1) + '.', false);
+                showNotification((res.reviewUpdate === 'updated' ? 'Feedback review updated' : 'Feedback submitted for maintainer review') + ' · revision ' + (res.reviewRevision || 1) + '.');
             }
             _refreshFeedbackThanksIfVisible(answerIndex, answerText, questionText, cfg);
         }, grantedAt);
@@ -9083,7 +9104,7 @@
                         }
                         reviewText.textContent = _feedbackReviewBadgeText(answerIndex);
                     } else if (res && res.error) {
-                        showNotification('Feedback review status could not be checked.', true);
+                        showProblem('Feedback review status could not be checked.');
                     }
                 });
             });
@@ -9098,11 +9119,11 @@
                 _withdrawFeedbackReview(answerIndex, function (res) {
                     if (res && res.error) {
                         withdraw.disabled = false;
-                        showNotification('Feedback withdrawal could not be completed.', true);
+                        showProblem('Feedback withdrawal could not be completed.');
                         return;
                     }
                     _clearFeedbackAfterWithdrawal(answerIndex, answerText, questionText);
-                    showNotification('Feedback withdrawn. Local rating controls were reset.', false);
+                    showNotification('Feedback withdrawn. Local rating controls were reset.');
                 });
             });
             reviewActions.appendChild(withdraw);
@@ -9332,7 +9353,7 @@
 
         submit.addEventListener('click', function () {
             if (chosen.value === null || chosen.value === undefined) {
-                showNotification('Choose a rating before saving feedback.', true);
+                showProblem('Choose a rating before saving feedback.');
                 return;
             }
             delete _unsavedComments[answerIndex];
@@ -11971,16 +11992,16 @@
         // this path synchronous so popup blockers preserve the user gesture.
         if (item.pdfVerified === true) {
             if (!_openVerifiedLocalPdf(item)) {
-                showNotification('This browser could not open its local PDF viewer. Use Download instead.', false);
+                showProblem('This browser could not open its local PDF viewer. Use Download instead.');
             }
             return;
         }
         _ensurePdfSignature(item).then(function (valid) {
             if (!valid) {
-                showNotification('PDF preview blocked because the local file did not pass the PDF signature check.', false);
+                showProblem('PDF preview blocked because the local file did not pass the PDF signature check.');
                 return;
             }
-            showNotification('PDF verified. Press Open local PDF again to open it with your browser viewer.', true);
+            showNotification('PDF verified. Press Open local PDF again to open it with your browser viewer.');
         });
     }
 
@@ -12014,7 +12035,7 @@
             a.click();
             a.remove();
         } catch (_e) {
-            showNotification('This browser could not create a local download for ' + _attachmentSafeName(item.name) + '.', false);
+            showProblem('This browser could not create a local download for ' + _attachmentSafeName(item.name) + '.');
         } finally {
             // Safari/WebView download navigation may resolve the blob after the
             // click task. Immediate revocation is racy, so keep it briefly.
@@ -13021,10 +13042,8 @@
         var st = _attachmentImportState;
         if (st.queueFullNotified) return;
         st.queueFullNotified = true;
-        showNotification(
-            'Import inventory queue is full (' + _ATTACHMENT_IMPORT_MAX_OUTSTANDING + '). Finish or close an open inventory, then try again.',
-            false
-        );
+        showProblem(
+            'Import inventory queue is full (' + _ATTACHMENT_IMPORT_MAX_OUTSTANDING + '). Finish or close an open inventory, then try again.');
     }
 
     function _attachmentImportKindOutstandingCount(kind) {
@@ -13042,10 +13061,8 @@
         var st = _attachmentImportState;
         if (st.directoryFullNotified) return;
         st.directoryFullNotified = true;
-        showNotification(
-            'Two folder inventories are already open or queued. Finish or close one before adding another folder.',
-            false
-        );
+        showProblem(
+            'Two folder inventories are already open or queued. Finish or close one before adding another folder.');
     }
 
     function _reserveAttachmentImportInventory(kind) {
@@ -13108,7 +13125,7 @@
             st.queue.push(job);
             if (!st.queuedNoticeShown) {
                 st.queuedNoticeShown = true;
-                showNotification('Additional import inventories are queued behind the one already open.', false);
+                showNotification('Additional import inventories are queued behind the one already open.');
             }
         }
         return true;
@@ -13144,7 +13161,7 @@
                 if (expectedGeneration !== _attachmentStageGeneration) return;
                 if (!_enqueueAttachmentImportJob(_attachmentZipImportJob(info), null, reservation)) return;
                 reservation = null;
-                showNotification('ZIP inventory ready. Select entries explicitly before anything is extracted.', true);
+                showNotification('ZIP inventory ready. Select entries explicitly before anything is extracted.');
             } catch (err) {
                 if (expectedGeneration !== _attachmentStageGeneration) return;
                 _releaseAttachmentImportReservation(reservation);
@@ -13157,10 +13174,10 @@
                     relativePath: _attachmentSafeName(file && file.name || 'archive.zip'),
                     sourceKind: 'zip-invalid'
                 }], expectedGeneration);
-                showNotification('ZIP browsing was blocked (' + String(err && err.message || 'invalid archive') + '). The original archive remains staged as an opaque resource.', false);
+                showProblem('ZIP browsing was blocked (' + String(err && err.message || 'invalid archive') + '). The original archive remains staged as an opaque resource.');
             }
         }).catch(function () {
-            if (expectedGeneration === _attachmentStageGeneration) showNotification('The ZIP inventory could not be prepared locally.', false);
+            if (expectedGeneration === _attachmentStageGeneration) showProblem('The ZIP inventory could not be prepared locally.');
         }).finally(function () {
             _releaseAttachmentImportReservation(reservation);
             if (expectedGeneration === _attachmentStageGeneration) {
@@ -13187,9 +13204,9 @@
             var rootLabel = label || roots.map(function (entry) { return entry && entry.name; }).filter(Boolean).join(', ') || 'Folder';
             if (!_enqueueAttachmentImportJob(_attachmentDirectoryImportJob(inventory, rootLabel), null, reservation)) return;
             reservation = null;
-            showNotification('Folder inventory ready. Select files explicitly before staging them.', true);
+            showNotification('Folder inventory ready. Select files explicitly before staging them.');
         }).catch(function () {
-            if (expectedGeneration === _attachmentStageGeneration) showNotification('This folder could not be inventoried safely.', false);
+            if (expectedGeneration === _attachmentStageGeneration) showProblem('This folder could not be inventoried safely.');
         }).finally(function () {
             _releaseAttachmentImportReservation(reservation);
             if (expectedGeneration === _attachmentStageGeneration) {
@@ -13208,11 +13225,11 @@
         var job = _attachmentDirectoryImportJob(inventory, label || 'Folder');
         if (!job.entries.length) {
             _releaseAttachmentImportReservation(reservation);
-            showNotification('No safely addressable files were found in that folder.', false);
+            showProblem('No safely addressable files were found in that folder.');
             return Promise.resolve(false);
         }
         if (!_enqueueAttachmentImportJob(job, null, reservation)) return Promise.resolve(false);
-        showNotification('Folder inventory ready. Select files explicitly before staging them.', true);
+        showNotification('Folder inventory ready. Select files explicitly before staging them.');
         return Promise.resolve(true);
     }
 
@@ -13222,9 +13239,9 @@
         var selected = job.entries.filter(function (entry) { return entry && entry.selected && entry.selectable && !entry.rejected; });
         if (!selected.length) return Promise.resolve();
         var room = Math.max(0, _ATTACHMENT_MAX_FILES - _composerAttachments.length);
-        if (!room) { showNotification('Remove an attachment before importing more files.', false); return Promise.resolve(); }
+        if (!room) { showProblem('Remove an attachment before importing more files.'); return Promise.resolve(); }
         if (selected.length > room) {
-            showNotification('Only the first ' + room + ' selected entries can be staged because the 256-file composer limit would be exceeded.', false);
+            showProblem('Only the first ' + room + ' selected entries can be staged because the 256-file composer limit would be exceeded.');
             selected = selected.slice(0, room);
         }
         var generation = _attachmentStageGeneration;
@@ -13264,8 +13281,8 @@
             }
             if (descriptors.length) await _stageComposerFiles(descriptors, generation);
             if (generation !== _attachmentStageGeneration) return;
-            if (failed) showNotification(failed + ' selected archive/folder entr' + (failed === 1 ? 'y was' : 'ies were') + ' blocked or could not be verified.', false);
-            if (descriptors.length) showNotification(descriptors.length + ' selected file' + (descriptors.length === 1 ? '' : 's') + ' staged for this turn.', true);
+            if (failed) showProblem(failed + ' selected archive/folder entr' + (failed === 1 ? 'y was' : 'ies were') + ' blocked or could not be verified.');
+            if (descriptors.length) showNotification(descriptors.length + ' selected file' + (descriptors.length === 1 ? '' : 's') + ' staged for this turn.');
         }).finally(function () {
             if (generation === _attachmentStageGeneration) {
                 _attachmentStagePending = Math.max(0, _attachmentStagePending - 1);
@@ -14916,16 +14933,16 @@
             cb.addEventListener('change', function () {
                 if (cb.checked) {
                     var currentStats = _zipEditSelectedStats();
-                    if (currentStats.count >= _ZIP_EDIT_MAX_AI_PATHS) { cb.checked = false; showNotification('ZIP edit model input is limited to ' + _ZIP_EDIT_MAX_AI_PATHS + ' selected files at a time.', false); return; }
+                    if (currentStats.count >= _ZIP_EDIT_MAX_AI_PATHS) { cb.checked = false; showProblem('ZIP edit model input is limited to ' + _ZIP_EDIT_MAX_AI_PATHS + ' selected files at a time.'); return; }
                     if (eligibility.editable && currentStats.editableBytes + Math.max(0, Number(entry.size) || 0) > _ZIP_EDIT_MAX_AI_CONTEXT_CHARS) {
-                        cb.checked = false; showNotification('Selected editable ZIP sources exceed the bounded model-context budget.', false); return;
+                        cb.checked = false; showProblem('Selected editable ZIP sources exceed the bounded model-context budget.'); return;
                     }
                     if (eligibility.reference) {
                         if (!st.resourceCaps || currentStats.referenceCount >= st.resourceCaps.maxFiles) {
-                            cb.checked = false; showNotification('Selected media references exceed the model resource-count limit.', false); return;
+                            cb.checked = false; showProblem('Selected media references exceed the model resource-count limit.'); return;
                         }
                         if (currentStats.referenceBytes + Math.max(0, Number(entry.size) || 0) > st.resourceCaps.maxTotalBytes) {
-                            cb.checked = false; showNotification('Selected media references exceed the model resource-byte limit.', false); return;
+                            cb.checked = false; showProblem('Selected media references exceed the model resource-byte limit.'); return;
                         }
                         if (eligibility.maxFiles) {
                             var sameRouteCount = currentStats.references.reduce(function (n, selectedEntry) {
@@ -14933,7 +14950,7 @@
                                 return n + (selectedEligibility.modality === eligibility.modality && selectedEligibility.route === eligibility.route ? 1 : 0);
                             }, 0);
                             if (sameRouteCount >= eligibility.maxFiles) {
-                                cb.checked = false; showNotification('The active model limits this media lane to ' + eligibility.maxFiles + ' file(s) per request.', false); return;
+                                cb.checked = false; showProblem('The active model limits this media lane to ' + eligibility.maxFiles + ' file(s) per request.'); return;
                             }
                         }
                     }
@@ -16616,7 +16633,7 @@
             _prepareCurrentPageContextItem(false).then(function (prepared) {
                 _openAttachmentPreview(prepared, open);
             }).catch(function () {
-                showNotification('The text of this page cannot be shown.', false);
+                showProblem('The text of this page cannot be shown.');
             }).finally(function () { open.disabled = false; });
         });
         chip.appendChild(open);
@@ -16642,7 +16659,7 @@
                 _renderComposerAttachments();
                 _renderAttachmentManagerList();
                 if (!marked) showNotification(page.contextRole === 'current'
-                    ? 'This page does not go with your questions any more. \u201c+\u201d adds it again.' : 'Unpinned.', false);
+                    ? 'This page does not go with your questions any more. \u201c+\u201d adds it again.' : 'Unpinned.');
                 // The button that was pressed is gone.
                 var input = document.getElementById('ai-assistant-panel-input');
                 if (input) input.focus();
@@ -16875,7 +16892,7 @@
             return _stageComposerFiles(files, generation);
         }).catch(function () {
             if (generation === _attachmentStageGeneration) {
-                showNotification('One or more files could not be staged locally.', false);
+                showProblem('One or more files could not be staged locally.');
             }
         }).finally(function () {
             if (generation === _attachmentStageGeneration) {
@@ -16894,11 +16911,11 @@
         if (!files.length) return;
         var room = Math.max(0, _ATTACHMENT_MAX_FILES - _composerAttachments.length);
         if (!room) {
-            showNotification('Remove an attachment before adding another. Maximum ' + _ATTACHMENT_MAX_FILES + ' files.', false);
+            showProblem('Remove an attachment before adding another. Maximum ' + _ATTACHMENT_MAX_FILES + ' files.');
             return;
         }
         if (files.length > room) {
-            showNotification('Only the first ' + room + ' selected file(s) were added. Maximum ' + _ATTACHMENT_MAX_FILES + '.', false);
+            showProblem('Only the first ' + room + ' selected file(s) were added. Maximum ' + _ATTACHMENT_MAX_FILES + '.');
             files = files.slice(0, room);
         }
         var localOnlyAdded = false;
@@ -16941,7 +16958,7 @@
         if (expectedGeneration !== _attachmentStageGeneration) return;
         _renderComposerAttachments();
         if (localOnlyAdded) {
-            showNotification('Some attachments cannot be transported by this browser/runtime. Text context is still read lazily and bounded.', false);
+            showProblem('Some attachments cannot be transported by this browser/runtime. Text context is still read lazily and bounded.');
         }
     }
 
@@ -17379,9 +17396,9 @@
         var detail = (reason === 'serialization')
             ? 'this conversation could not be serialized for storage'
             : 'browser storage is full, disabled, or unavailable in private browsing';
-        showNotification(
+        showProblem(
             'This conversation is available for as long as the page stays open, but it will not ' +
-            'survive a reload \u2014 ' + detail + '.', true);
+            'survive a reload \u2014 ' + detail + '.');
     }
 
     /**
@@ -17510,7 +17527,7 @@
         if (raw) { try { restored = _messagesFrom(JSON.parse(raw)); } catch (_) {} }
         if (!restored) {
             [_TRANSCRIPT_KEY, _CONVERSATION_ID_KEY, _TRANSCRIPT_COUNT_KEY, _OPEN_CHAT_KEY].forEach(_ssDel);
-            if (raw) showNotification('The chat of this tab was damaged and could not be opened.', true);
+            if (raw) showProblem('The chat of this tab was damaged and could not be opened.');
             return;
         }
         _transcript = restored;
@@ -17528,8 +17545,8 @@
         var missing = _shortfallSaid ? 0 : _persistenceRestoredShortfall(_transcript.length);
         if (!missing) return;
         _shortfallSaid = true;
-        showNotification('The last ' + (missing === 1 ? 'message' : missing + ' messages') +
-            ' of this chat could not be kept: the storage of this browser was full.', true);
+        showProblem('The last ' + (missing === 1 ? 'message' : missing + ' messages') +
+            ' of this chat could not be kept: the storage of this browser was full.');
     }
 
     /**
@@ -17574,7 +17591,8 @@
                     model: model,
                     activity: restoredActivity || undefined,
                     end: e.role === 'assistant' ? _answerEndMark(e.end) : undefined,
-                    file: e.role === 'assistant' ? _answerFileMeta(e.file) : undefined
+                    file: e.role === 'assistant' ? _answerFileMeta(e.file) : undefined,
+                    failure: e.role === 'error' && /^[A-Z0-9_]{2,64}$/.test(e.failure) ? e.failure : undefined
                 });
             }
             return restored;
@@ -17638,6 +17656,7 @@
         }
         if (role === 'assistant' && turnMeta && turnMeta.file) entry.file = _answerFileMeta(turnMeta.file);
         if (role === 'assistant' && turnMeta && turnMeta.activity) entry.end = _answerEndMark(turnMeta.activity.end);
+        if (role === 'error' && turnMeta && turnMeta.failure) entry.failure = turnMeta.failure;
         var continued = role === 'assistant' && turnMeta && turnMeta.activity && turnMeta.activity.continues;
         if (continued && _transcript.indexOf(continued) >= 0) {
             // The same answer, longer. It stays where and when it was.
@@ -17894,8 +17913,8 @@
     function _sayDeviceFails() {
         if (_deviceFailureSaid) return;
         _deviceFailureSaid = true;
-        showNotification((_deviceRefused ? 'This browser keeps nothing for this site.' : 'There is no more room on this device.') +
-            ' This chat stays until you close the tab.', true);
+        showProblem((_deviceRefused ? 'This browser keeps nothing for this site.' : 'There is no more room on this device.') +
+            ' This chat stays until you close the tab.');
     }
 
     var _openChatWaits = false;
@@ -18086,7 +18105,7 @@
         if (_transcript.length && id === _conversationId) return true;
         var chat = await _readChat(id), messages = chat && _messagesFrom(chat.body.messages);
         if (!messages) {
-            showNotification(chat ? 'This chat is damaged and cannot be opened.' : 'This chat is not here any more.', true);
+            showProblem(chat ? 'This chat is damaged and cannot be opened.' : 'This chat is not here any more.');
             return false;
         }
         // It is the open one now. A tab may have no room for it twice.
@@ -18607,7 +18626,7 @@
     async function _saveConversationFile(fmt, contentOptions) {
         var meta = _getExportFormat(fmt);
         var snapshot = meta && _buildConversationSnapshot(contentOptions || _conversationContentPreset('complete'));
-        if (!snapshot) { showNotification('There is no conversation to save yet', true); return null; }
+        if (!snapshot) { showProblem('There is no conversation to save yet'); return null; }
         var conversationId = _getConversationId();
         var reviewed = await _privacyPreflightReview(snapshot, {
             title: 'Review before saving', destination: 'a file on this device',
@@ -18617,7 +18636,7 @@
         var content = meta.buildStr(reviewed.value);
         var filename = _conversationArtifactFilename('local-save', meta.fmt);
         _downloadBlob(content, meta.mime, filename);
-        showNotification((reviewed.action === 'redact' ? 'Flagged values redacted. ' : '') + 'Saved as ' + filename, false);
+        showNotification((reviewed.action === 'redact' ? 'Flagged values redacted. ' : '') + 'Saved as ' + filename);
         return _registerManagedConversationArtifact({
             kind: 'download', filename: filename, bytes: _utf8ByteLength(content), format: meta.fmt,
             lifecycle: 'on your device'
@@ -20165,7 +20184,7 @@
     function _panelTTSToggle(btn, text) {
         // Guard: API unavailable (old browser, iOS WKWebView, etc.)
         if (!('speechSynthesis' in window)) {
-            showNotification('Text-to-speech is not supported in this browser.', true);
+            showProblem('Text-to-speech is not supported in this browser.');
             return;
         }
 
@@ -20482,7 +20501,7 @@
         entry.addEventListener('click', function () {
             var next = entry.getAttribute('data-marked') !== 'true';
             if (_setAnswerBookmarked(id, next)) show(next);
-            else showNotification('Bookmark could not be saved in this browser.', true);
+            else showProblem('Bookmark could not be saved in this browser.');
         });
         menu.appendChild(entry);
     }
@@ -20813,7 +20832,8 @@
                     resourceRuntime: m.resourceRuntime || null,
                     restoredActivity: m.activity || null,
                     end: m.end,
-                    file: m.file
+                    file: m.file,
+                    failure: m.failure
                 }
             );
         });
@@ -26499,44 +26519,100 @@
         return preferred.id;
     }
 
+    /** Open the list of models at the text field. */
+    function _openModelChoice() {
+        var menu = document.querySelector('.ai-assistant-panel-inline-picker-more') ||
+            document.querySelector('.ai-assistant-panel-model-link');
+        if (menu) menu.click();
+    }
+
     /**
-     * Offer the models that can answer, under an answer that failed or stayed empty.
+     * Offer the models that can answer, under an answer that stayed empty.
      *
      * Another model is never tried by itself: the reader would not know who
      * answered, and may have to pay for it.
      */
     function _appendModelChoice(actions) {
-        // The buttons go to a second line of a narrow panel instead of out of it.
-        actions.classList.add('ai-assistant-panel-bubble-actions--choices');
-        var active = _getActiveModel(_cfg());
-        if (active && active.own_key && _ownKeyService()) {
-            var enter = document.createElement('button');
-            enter.type = 'button';
-            enter.className = 'ai-assistant-panel-ep-io-btn ai-assistant-panel-enter-key';
-            enter.textContent = 'Enter your key';
-            enter.addEventListener('click', function (e) { e.stopPropagation(); _openOwnKeyForm(active); });
-            actions.appendChild(enter);
-        }
-        if (active && active.local !== undefined) {
-            var check = document.createElement('button');
-            check.type = 'button';
-            check.className = 'ai-assistant-panel-ep-io-btn ai-assistant-panel-check-server';
-            check.textContent = 'Check the server';
-            check.addEventListener('click', function (e) { e.stopPropagation(); _openOwnKeyForm(active); });
-            actions.appendChild(check);
-        }
         if (_quickModelCandidates(_cfg()).length < 2) return;
+        // The button goes to a second line of a narrow panel instead of out of it.
+        actions.classList.add('ai-assistant-panel-bubble-actions--choices');
         var choose = document.createElement('button');
         choose.type = 'button';
         choose.className = 'ai-assistant-panel-ep-io-btn ai-assistant-panel-choose-model';
         choose.textContent = 'Choose another model';
-        choose.addEventListener('click', function (e) {
-            e.stopPropagation();
-            var menu = document.querySelector('.ai-assistant-panel-inline-picker-more') ||
-                document.querySelector('.ai-assistant-panel-model-link');
-            if (menu) menu.click();
-        });
+        choose.addEventListener('click', function (e) { e.stopPropagation(); _openModelChoice(); });
         actions.appendChild(choose);
+    }
+
+    /** Failures that another model may not have. */
+    var _MODEL_FAILURE_RE = /^(?:PROXY_MODEL_NOT_ALLOWED|UPSTREAM_[A-Z_]+|AI_RESOURCE_[A-Z_]+|AI_LOCAL_FILES|AI_OWN_KEY_FILES|OWN_KEY_(?:OUT_OF_CREDIT|MODEL_NOT_AVAILABLE|NO_MEDIA|NO_MEDIA_QUOTA|MEDIA_REQUEST))$/;
+
+    /**
+     * The one thing that helps after a failure.
+     *
+     * @param {string} [code]  Why it failed.
+     * @param {Object|null} asked  The question.
+     * @returns {{name: string, press: function}|null}
+     */
+    function _wayOut(code, asked) {
+        var active = _getActiveModel(_cfg());
+        if (/^AI_LOCAL_(?!FILES)/.test(code) && active && active.local !== undefined) {
+            return { name: 'Check the server', press: function () { _openOwnKeyForm(active); } };
+        }
+        if (/^(?:AI_OWN_KEY_NEEDED|OWN_KEY_REJECTED)$/.test(code) && active && active.own_key && _ownKeyService()) {
+            return { name: 'Enter your key', press: function () { _openOwnKeyForm(active); } };
+        }
+        if (code === 'AI_PAGE_ON_DISK' && _cfg().panelLocalModels !== false) {
+            return { name: 'Use a model on this computer', press: function () { _openOwnKeyForm({ local: '' }); } };
+        }
+        if (_MODEL_FAILURE_RE.test(code) && _quickModelCandidates(_cfg()).length > 1) {
+            return { name: 'Change model', press: _openModelChoice };
+        }
+        return asked ? { name: 'Try again', press: function () { _askAgain(asked); } } : null;
+    }
+
+    /**
+     * What stands in the conversation in place of an answer that did not come.
+     *
+     * It is no answer, so nothing here rates, copies or shares it: a line that
+     * says what happened, one that says more, and one thing to do.
+     *
+     * @param {string} title
+     * @param {string} [detail]
+     * @param {{name: string, press: function}|null} [way]
+     * @param {string} [kind]  'waits' or 'offline' for another sign.
+     * @returns {HTMLElement}
+     */
+    function _failureCard(title, detail, way, kind) {
+        var card = document.createElement('div');
+        card.className = 'ai-assistant-panel-failure';
+        card.setAttribute('role', 'status');
+        var sign = document.createElement('span');
+        sign.className = 'ai-assistant-panel-failure-sign';
+        if (kind) sign.setAttribute('data-kind', kind);
+        sign.setAttribute('aria-hidden', 'true');
+        if (kind !== 'waits') sign.innerHTML = kind ? ICONS.offline : ICONS.info;     // ICONS constants — safe.
+        var words = document.createElement('p');
+        words.appendChild(document.createElement('strong')).textContent = title;
+        if (detail) words.appendChild(document.createElement('small')).textContent = detail;
+        card.append(sign, words);
+        if (way) {
+            var button = document.createElement('button');
+            button.type = 'button';
+            button.textContent = way.name;
+            button.addEventListener('click', function (e) { e.stopPropagation(); way.press(); });
+            card.appendChild(button);
+        }
+        return card;
+    }
+
+    /** Show a failure of the conversation. Its first sentence is the title. */
+    function _renderFailure(body, text, asked, code) {
+        var parts = /^(.+?[.!?])\s+(\S[\s\S]*)$/.exec(text) || [text, text, ''];
+        var card = _failureCard(parts[1], parts[2], _wayOut(code, asked));
+        // It counts as an answer for the ratings of those after it.
+        card.setAttribute('data-answer-row', String(_answerCount(body)));
+        body.appendChild(card);
     }
 
     /** Take back the reader's choice; the next question goes to the preferred model. */
@@ -27153,7 +27229,7 @@
             _dispatchAssistantEvent(new CustomEvent('ai-assistant-open-model-configuration',
                 { detail: { opener: document.getElementById('ai-assistant-panel-input') } }));
         }
-        section._open(model);
+        section._open(model.local === '' ? null : model);
     }
 
     function _syncOwnKeySections() {
@@ -27516,6 +27592,136 @@
             } catch (_) { /* this browser has no such permission */ }
         }
         return new Error('AI_LOCAL_UNREACHABLE');
+    }
+
+    /**
+     * Whether a service answers a small request.
+     *
+     * @param {string} endpoint  Where a question goes.
+     * @param {string} mode  'cors': it answers this site. 'no-cors': it is there.
+     * @param {AbortSignal} [ended]  Ends the wait, as 4 seconds do.
+     * @returns {Promise<boolean>}
+     */
+    async function _serviceAnswers(endpoint, mode, ended) {
+        var stop = new AbortController(), end = function () { stop.abort(); };
+        var timer = setTimeout(end, 4000);
+        if (ended) ended.addEventListener('abort', end);
+        try {
+            await _fetch(new URL(endpoint, _pageUrl()).origin + '/health', {
+                method: 'GET', mode: mode, cache: 'no-store', credentials: 'omit', signal: stop.signal
+            });
+            return true;
+        } catch (_) { return false; } finally {
+            clearTimeout(timer);
+            if (ended) ended.removeEventListener('abort', end);
+        }
+    }
+
+    /**
+     * Say why the AI service of the site was not reached.
+     *
+     * A browser gives the same bare error for no connection, for a service that
+     * is off and for one that does not allow this site. A request without
+     * reading the answer tells the last two apart: it arrives in one of them.
+     *
+     * ``notSent`` on the error means that the question did not arrive, so it may
+     * be sent again without asking the reader. A question that failed after a
+     * while may have been answered, and paid for, before the connection broke.
+     *
+     * @param {Error} error
+     * @param {string} endpoint  Where the question went.
+     * @param {number} sentAt  When it went.
+     * @returns {Promise<Error>} One with a code of ``_requestFailureDisplayText``.
+     */
+    async function _serviceError(error, endpoint, sentAt) {
+        if ((_safeErrorDiagnostic(error) || {}).code !== 'AI_NETWORK_ERROR') return error;
+        var early = Date.now() - sentAt < 3000;
+        if (await _serviceAnswers(endpoint, 'cors')) return error;
+        if (navigator.onLine === false) return new Error('AI_OFFLINE');
+        var there = await _serviceAnswers(endpoint, 'no-cors');
+        if (there && /^file:/.test(_pageUrl())) return new Error('AI_PAGE_ON_DISK');
+        return Object.assign(new Error(there ? 'AI_SITE_REFUSED' : 'AI_SERVICE_OFF'), { notSent: early });
+    }
+
+    /** The error of a request for an answer, with its reason. */
+    async function _answerError(error, endpoint, model, sentAt) {
+        if (model && model.local) return _localError(error);
+        // A provider that is asked with the reader's own key is asked for nothing else.
+        if (model && model.own_key) return error;
+        return _serviceError(error, endpoint, sentAt);
+    }
+
+    // ── Waiting for the service ──────────────────────────────────────────────
+    //
+    // Without a connection, and while a service starts, the reader has nothing
+    // to decide. The question waits and goes by itself. The wait is a part of
+    // the running answer: Stop, a new chat and leaving the page end it too.
+
+    /** Seconds between two looks at a service that does not answer: a minute together. */
+    var _SERVICE_WAITS = [4, 8, 12, 16, 20];
+
+    /** Wait *seconds* (0: without an end), for the connection, or for a press. */
+    function _pause(seconds, ended, card, count) {
+        return new Promise(function (resolve) {
+            var left = seconds, timer = seconds && setInterval(function () {
+                left -= 1;
+                if (left > 0) count(left); else go();
+            }, 1000);
+            function go() {
+                clearInterval(timer);
+                window.removeEventListener('online', go);
+                ended.removeEventListener('abort', go);
+                card.press = null;
+                resolve();
+            }
+            if (ended.aborted) { go(); return; }
+            if (seconds) { count(left); card.press = go; }
+            window.addEventListener('online', go);
+            ended.addEventListener('abort', go);
+        });
+    }
+
+    /**
+     * Wait until a question can go, and show that in the conversation.
+     *
+     * @param {string} [code]  Why it could not go; none for no connection.
+     * @param {string} endpoint
+     * @param {Object} activity  The running answer.
+     * @param {AbortSignal} ended  When the reader stops it.
+     * @returns {Promise<boolean>} Whether it can go now.
+     */
+    async function _waitForService(code, endpoint, activity, ended) {
+        var body = document.getElementById('ai-assistant-panel-body');
+        var card = {}, note = document.createElement('span');
+        note.setAttribute('aria-hidden', 'true');     // a count is not read aloud every second
+        var root = _failureCard(code ? 'The AI service does not answer yet.' : 'You are offline.',
+            !code ? 'Your question goes as soon as you are back.'
+                : code === 'AI_SITE_REFUSED' ? 'It may be starting, or it does not know ' + new URL(_pageUrl()).host + '. '
+                    : 'It may be starting. ',
+            code ? { name: 'Try now', press: function () { if (card.press) card.press(); } }
+                : { name: 'Cancel', press: _stopActivePanelResponse }, code ? 'waits' : 'offline');
+        root.querySelector('small').appendChild(note);
+        // "Working…" would not be true now. The steps are there again afterwards.
+        if (activity.root) activity.root.hidden = true;
+        _activityAddStep(activity, { id: 'waits', kind: 'network', state: 'running', label: code ? 'Waiting for the AI service' : 'Waiting for the connection' });
+        _keepEnd(body, function () { body.appendChild(root); });
+        function count(left) { note.textContent = 'Trying again in ' + left + ' s.'; }
+        try {
+            for (var i = 0; code ? i < _SERVICE_WAITS.length : navigator.onLine === false; i++) {
+                await _pause(code ? _SERVICE_WAITS[i] : 0, ended, card, count);
+                if (ended.aborted) return false;
+                if (!code) continue;
+                note.textContent = 'Trying now\u2026';
+                if (await _serviceAnswers(endpoint, 'cors', ended)) return true;
+            }
+            return !code;
+        } finally {
+            var pressed = root.contains(document.activeElement);
+            root.remove();
+            if (activity.root) activity.root.hidden = false;
+            _activityAddStep(activity, { id: 'waits', kind: 'network', state: 'done', label: code ? 'Waited for the AI service' : 'Waited for the connection' });
+            if (pressed) document.getElementById('ai-assistant-panel-input').focus();
+        }
     }
 
     /** Ask a local server for the names of its models. */
@@ -27931,7 +28137,7 @@
                 return _onDevice(['files'], 'readwrite', function (db) { db.files.put({ key: key, blob: blob, ts: Date.now() }); });
             });
         } catch (_) {
-            showNotification('This browser cannot keep the file. Download it before you leave the page.', true);
+            showProblem('This browser cannot keep the file. Download it before you leave the page.');
         }
     }
 
@@ -28064,7 +28270,7 @@
             change.textContent = 'Use this image';
             change.addEventListener('click', function () {
                 if (!_imageKindChosen()) {
-                    showNotification('Choose a model for images or videos first. It changes the image, or begins a video with it.', true);
+                    showProblem('Choose a model for images or videos first. It changes the image, or begins a video with it.');
                     return;
                 }
                 _setImageToChange({ key: meta.key });
@@ -28201,7 +28407,7 @@
             _endJob(one, { key: key, type: file.blob.type, size: file.blob.size });
             if (response) {
                 var body = document.getElementById('ai-assistant-panel-body');
-                if (!body || !body.getClientRects().length) showNotification('Your video is ready. Open the AI Assistant to see it.', false, 10000);
+                if (!body || !body.getClientRects().length) showNotification('Your video is ready. Open the AI Assistant to see it.', 10000);
                 else showNotification(_answerFileKeys(_transcript).indexOf(key) >= 0 ? 'Your video is ready.' : 'Your video is ready. It is in an earlier chat: see \u201cChats\u201d.');
             }
         } catch (error) {
@@ -28295,7 +28501,7 @@
                 // A second press would not help: the button goes.
                 one.goesOn = true;
                 _tellJob(one, one.state, one.say);
-                showNotification(who + ' cannot stop it. It goes on, and is billed.', true);
+                showProblem(who + ' cannot stop it. It goes on, and is billed.');
             });
             return figure.isConnected;
         }
@@ -32647,7 +32853,7 @@
                     if (next) {
                         _syncInlinePickers(next.id);
                         _syncModelSheet(next.id);
-                        showNotification(name + ' was in use. ' + (next.label || next.id) + ' answers now.', false);
+                        showNotification(name + ' was in use. ' + (next.label || next.id) + ' answers now.');
                     }
                 }
                 var fallbackId = next ? next.id : '';
@@ -35791,7 +35997,7 @@
                         sheet.setAttribute('data-open', 'false');
                         try { block.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (_) {}
                     } else {
-                        showNotification('Detailed feedback is available beside the original answer.', false);
+                        showProblem('Detailed feedback is available beside the original answer.');
                     }
                 });
                 qaActions.appendChild(edit);
@@ -36126,12 +36332,12 @@
                 if (feedbackInspectFormat === 'json') {
                     _downloadBlob(JSON.stringify(state.payload, null, 2), 'application/json',
                         _feedbackReviewArtifactFilename('request-json'));
-                    showNotification('Request JSON saved locally. Filename identifies the JSON request tab; nothing was submitted.', false);
+                    showNotification('Request JSON saved locally. Filename identifies the JSON request tab; nothing was submitted.');
                     return;
                 }
                 _downloadBlob(_jsonlPreview(_feedbackSavedJsonStructure(state.payload)), 'application/x-ndjson',
                     _feedbackReviewArtifactFilename('cloud-projection-jsonl'));
-                showNotification('Cloud-projection JSONL saved locally. Filename identifies the JSONL projection tab; nothing was submitted.', false);
+                showNotification('Cloud-projection JSONL saved locally. Filename identifies the JSONL projection tab; nothing was submitted.');
             });
 
             // 5) Lifecycle only. Quick/detailed rating saves already own
@@ -36191,7 +36397,7 @@
                         if (res && res.status) review.status = res.status;
                         if (res && res.reviewRevision) review.reviewRevision = res.reviewRevision;
                         _refreshFeedbackWorkspace();
-                    }, function () { showNotification('Feedback review status could not be refreshed.', true); });
+                    }, function () { showProblem('Feedback review status could not be refreshed.'); });
                 });
                 var withdraw = _feedbackWorkspaceButton('Withdraw feedback', '', 'danger');
                 withdraw.addEventListener('click', function () {
@@ -36199,7 +36405,7 @@
                         _clearFeedbackAfterWithdrawal(context.answerIndex, context.answerText || '', context.questionText || '');
                         _refreshFeedbackWorkspace();
                         _refreshActivityWorkspace();
-                    }, function () { showNotification('Feedback could not be withdrawn.', true); });
+                    }, function () { showProblem('Feedback could not be withdrawn.'); });
                 });
                 manageActions.appendChild(check); manageActions.appendChild(withdraw);
                 lifecycle.appendChild(manageActions);
@@ -36247,7 +36453,7 @@
             manage.addEventListener('click', function () {
                 var prefix = _getConversationId() + '|';
                 if (String(slot).indexOf(prefix) !== 0) {
-                    showNotification('This receipt belongs to an earlier conversation in this tab. Forget it here if you no longer need the private management capability, or use its separately saved receipt if management is still required.', false);
+                    showProblem('This receipt belongs to an earlier conversation in this tab. Forget it here if you no longer need the private management capability, or use its separately saved receipt if management is still required.');
                     return;
                 }
                 var suffix = String(slot).slice(prefix.length);
@@ -36280,7 +36486,7 @@
                 if (kind === 'Feedback') _forgetActiveFeedbackReviewSlot(slot);
                 else _forgetActiveContributionReviewSlot(slot);
                 _refreshActivityWorkspace();
-                showNotification('Forgot the tab-local ' + (kind === 'Feedback' ? 'feedback review' : 'dataset contribution') + ' receipt. Remote data and provider review state were not changed.', false);
+                showNotification('Forgot the tab-local ' + (kind === 'Feedback' ? 'feedback review' : 'dataset contribution') + ' receipt. Remote data and provider review state were not changed.');
             });
             actions.appendChild(forget);
             card.appendChild(actions);
@@ -36299,7 +36505,7 @@
             _armActivityForget(button, 'Confirm all', function () {
                 var removed = typeof onForgetAll === 'function' ? Number(onForgetAll()) || 0 : 0;
                 _refreshActivityWorkspace();
-                showNotification('Forgot ' + removed + ' tracked ' + kind + ' from this tab. No remote data was changed.', false);
+                showNotification('Forgot ' + removed + ' tracked ' + kind + ' from this tab. No remote data was changed.');
             });
         }
 
@@ -36472,12 +36678,12 @@
             if (contributionInspectFormat === 'json') {
                 _downloadBlob(JSON.stringify(payload, null, 2), 'application/json',
                     _contributionArtifactFilename(selectedScope, 'request-json'));
-                showNotification('Contribution request JSON saved locally. Nothing was submitted.', false);
+                showNotification('Contribution request JSON saved locally. Nothing was submitted.');
                 return;
             }
             _downloadBlob(_jsonlPreview(_contributionSavedJsonStructure(payload)), 'application/x-ndjson',
                 _contributionArtifactFilename(selectedScope, 'cloud-projection-jsonl'));
-            showNotification('Contribution cloud projection JSONL saved locally. Nothing was submitted.', false);
+            showNotification('Contribution cloud projection JSONL saved locally. Nothing was submitted.');
         });
         noteInput.addEventListener('input', function () {
             noteCounter.textContent = noteInput.value.length + ' / ' + _CONTRIBUTION_NOTE_MAX_CHARS;
@@ -36584,7 +36790,7 @@
             if (!receipt) return false;
             _downloadBlob(JSON.stringify(receipt, null, 2), 'application/json',
                 'ai-contribution-private-management-' + _isoFileStamp() + '.json');
-            showNotification('Private management receipt saved. Keep it private: it can delete or withdraw this contribution.', false);
+            showNotification('Private management receipt saved. Keep it private: it can delete or withdraw this contribution.');
             return true;
         }
 
@@ -36650,7 +36856,7 @@
             copyPrivate.addEventListener('click', function () {
                 var receipt = _managementReceiptObject(res, endpoint);
                 var code = receipt ? _encodeManagementCode(receipt) : '';
-                if (!code) { showNotification('Could not create a private withdrawal code.', true); return; }
+                if (!code) { showProblem('Could not create a private withdrawal code.'); return; }
                 _copyAndSay(code, 'Private withdrawal code copied. Store it securely and do not publish it.');
             });
             privateActions.row.appendChild(copyPrivate);
@@ -37096,8 +37302,8 @@
         part.append(_chatPart('span', '', text), _chatButton('ep-io-btn', 'Keep it', async function () {
             await _chooseChatPlace('device');
             part.remove();
-            showNotification(_deviceRefused ? 'This browser keeps nothing for this site. This chat stays until you close the tab.'
-                : _chatPlaceText('device').stay + ' You can change this in \u201cChats\u201d.', _deviceRefused);
+            (_deviceRefused ? showProblem : showNotification)(_deviceRefused ? 'This browser keeps nothing for this site. This chat stays until you close the tab.'
+                : _chatPlaceText('device').stay + ' You can change this in \u201cChats\u201d.');
         }), _chatButton('ep-io-btn', 'No', async function () {
             part.remove();
             await _chooseChatPlace('tab');
@@ -37166,7 +37372,7 @@
                 await _deleteChats(heads);
                 showNotification(heads.length === 1 ? 'Chat deleted.' : heads.length + ' chats deleted.');
             } catch (_) {
-                showNotification('This browser did not delete everything. Delete the data of this site in the settings of the browser.', true);
+                showProblem('This browser did not delete everything. Delete the data of this site in the settings of the browser.');
             }
         }
 
@@ -37234,7 +37440,7 @@
                         ' from this device.', 'Delete ' + (there === 1 ? 'it' : 'them'));
                     if (goes) {
                         try { await _chooseChatPlace(one); } catch (_) {
-                            showNotification('This browser did not delete everything. Delete the data of this site in the settings of the browser.', true);
+                            showProblem('This browser did not delete everything. Delete the data of this site in the settings of the browser.');
                         }
                     }
                     await draw();
@@ -38300,7 +38506,7 @@
             if (!_globalShareState || !_globalShareState.editToken) return;
             if (!_keepLink(_globalShareState, keepBox.checked ? _globalShareState.editToken : '') && keepBox.checked) {
                 keepBox.checked = false; _renderKeep();
-                showNotification('This browser does not store anything, so the key was not kept.', true);
+                showProblem('This browser does not store anything, so the key was not kept.');
             }
         });
 
@@ -38630,17 +38836,17 @@
                         _saveGlobalSS(_globalShareState);
                         _updatePrimaryLabel();
                     }
-                    showNotification('The link works', false);
+                    showNotification('The link works');
                 } else if (res.status === 410 || (res.status === 404 && artifact.expiresAt && Date.parse(artifact.expiresAt) <= Date.now())) {
                     _markGlobalArtifactState(artifact, 'expired');
-                    showNotification('The link has ended', true);
+                    showProblem('The link has ended');
                     return;
                 } else if (res.status === 404) {
                     _markGlobalArtifactState(artifact, 'unavailable');
-                    showNotification('The server does not know this link', true);
+                    showProblem('The server does not know this link');
                     return;
                 } else {
-                    showNotification('The link could not be checked', true);
+                    showProblem('The link could not be checked');
                 }
                 _renderArtifacts(); _renderResult();
             });
@@ -38655,7 +38861,7 @@
             if (_globalShareState && oldUuid && _globalShareState.uuid === oldUuid) {
                 _globalShareState = null; _saveGlobalSS(null); _updatePrimaryLabel();
             }
-            showNotification('Removed from this list. The link itself was not deleted.', false);
+            showNotification('Removed from this list. The link itself was not deleted.');
         }
 
         function _removeArtifact(artifact) {
@@ -38665,17 +38871,17 @@
                     try { URL.revokeObjectURL(artifact.url); } catch (_e) {}
                 }
                 _dropArtifact(artifact.id);
-                showNotification('Preview removed', false);
+                showNotification('Preview removed');
                 return;
             }
             if (artifact.kind === 'self_contained') {
                 _dropArtifact(artifact.id);
-                showNotification('Removed from this list. Copies you have sent cannot be taken back.', false);
+                showNotification('Removed from this list. Copies you have sent cannot be taken back.');
                 return;
             }
             if (artifact.kind === 'download') {
                 _dropArtifact(artifact.id);
-                showNotification('Removed from this list. The file is still on your device.', false);
+                showNotification('Removed from this list. The file is still on your device.');
                 return;
             }
             if (artifact.kind === 'global') {
@@ -38685,7 +38891,7 @@
                 }
                 var base = _serverOf(artifact);
                 if (!base || !artifact.uuid) {
-                    showNotification('The link cannot be deleted: no address for public links is set', true); return;
+                    showProblem('The link cannot be deleted: no address for public links is set'); return;
                 }
                 artifact.busy = true; _renderArtifacts();
                 var revokeUuid = artifact.uuid;
@@ -38700,15 +38906,15 @@
                             _globalShareState = null; _saveGlobalSS(null);
                         }
                         _markGlobalArtifactState(artifact, 'revoked');
-                        showNotification('The link is deleted', false);
+                        showNotification('The link is deleted');
                     },
                     function (err) {
                         artifact.busy = false; _renderArtifacts();
                         if (err && (err.status === 404 || err.status === 410)) {
                             _markGlobalArtifactState(artifact, artifact.expiresAt && Date.parse(artifact.expiresAt) <= Date.now() ? 'expired' : 'unavailable');
-                            showNotification('The server did not know this link any more', true);
+                            showProblem('The server did not know this link any more');
                         } else {
-                            showNotification('The link was not deleted. Try again.', true);
+                            showProblem('The link was not deleted. Try again.');
                         }
                     }
                 );
@@ -38908,13 +39114,13 @@
         async function _reviewShareSnapshot(destinationLabel) {
             var opConversationId = boundConversationId;
             var snapshot = _currentSnapshot();
-            if (!snapshot) { showNotification('Nothing to share yet', true); return null; }
+            if (!snapshot) { showProblem('Nothing to share yet'); return null; }
             var reviewed = await _privacyPreflightReview(snapshot, {
                 title: 'Review before sharing', destination: destinationLabel,
                 cancelLabel: 'Go back', continueLabel: 'Share unchanged'
             });
             if (reviewed.action === 'cancel' || opConversationId !== boundConversationId || opConversationId !== _getConversationId()) return null;
-            if (reviewed.action === 'redact') showNotification('Flagged values redacted in the shared copy', false);
+            if (reviewed.action === 'redact') showNotification('Flagged values redacted in the shared copy');
             return reviewed.value;
         }
 
@@ -38950,17 +39156,17 @@
                         format: meta.fmt, lifecycle: 'only in this browser' });
                     resultState = Object.assign({ kind: 'local', artifactId: artifact.id, url: url, bytes: bytes, format: meta.fmt }, made);
                     _renderResult(); _openArtifact(artifact);
-                } catch (_e) { showNotification('The preview could not be made', true); }
+                } catch (_e) { showProblem('The preview could not be made'); }
                 return;
             }
 
             if (selectedDestination === 'self_contained') {
                 var portable = _buildPortableSelfContainedDataUrl(snapshot, meta.fmt);
                 if (!portable) {
-                    showNotification('The link could not be made', true); return;
+                    showProblem('The link could not be made'); return;
                 }
                 if (portable.bytes > SELF_MAX_BYTES || portable.urlChars > SELF_MAX_URL_CHARS) {
-                    showNotification('The conversation is too large for such a link. Use a public link or save a file.', true); return;
+                    showProblem('The conversation is too large for such a link. Use a public link or save a file.'); return;
                 }
                 var url = portable.url;
                 var artifact = _addArtifact({ kind: 'self_contained', url: url, content: portable.content, bytes: portable.bytes,
@@ -38968,9 +39174,9 @@
                 resultState = Object.assign({ kind: 'self_contained', artifactId: artifact.id, url: url, bytes: portable.bytes,
                     urlChars: portable.urlChars, format: meta.fmt }, made);
                 _renderResult();
-                showNotification(portable.bytes > SELF_WARN_BYTES
+                (portable.bytes > SELF_WARN_BYTES ? showProblem : showNotification)(portable.bytes > SELF_WARN_BYTES
                     ? 'Link ready. It is long, and some apps cut long links.'
-                    : 'Link ready. Copy it to share.', portable.bytes > SELF_WARN_BYTES);
+                    : 'Link ready. Copy it to share.');
                 return;
             }
 
@@ -38980,7 +39186,7 @@
                     message: 'No address for public links is set in Endpoint Configuration.',
                     bytes: bytes, format: meta.fmt };
                 _renderResult();
-                showNotification('Public links are not available', true);
+                showProblem('Public links are not available');
                 return;
             }
             var opConversationId = boundConversationId;
@@ -39051,11 +39257,11 @@
                     lifecycle: 'public' });
                 if (keepBox.checked && editToken && !_keepLink(published, editToken)) {
                     keepBox.checked = false; _renderKeep();
-                    showNotification('This browser does not store anything, so the key was not kept.', true);
+                    showProblem('This browser does not store anything, so the key was not kept.');
                 }
                 if (!_sameChat()) {
                     _release(); _renderArtifacts();
-                    showNotification('The link of your earlier chat is ready. You can copy or delete it under “Links and files”.', false);
+                    showNotification('The link of your earlier chat is ready. You can copy or delete it under “Links and files”.');
                     return;
                 }
                 _globalShareState = published;
@@ -39064,7 +39270,7 @@
                 resultState = Object.assign({ kind: 'global', phase: 'ready', artifactId: existing.id, url: url, bytes: bytes, format: meta.fmt,
                     expiresAt: published.expiresAt, storage: res.storage || null }, made);
                 _renderArtifacts(); _renderResult(); _release();
-                showNotification('Public link ready. Copy it to share.', false);
+                showNotification('Public link ready. Copy it to share.');
             }
             function failure(err) {
                 var status = Number(err && err.status) || 0;
@@ -39078,11 +39284,11 @@
                         return;
                     }
                     _release();
-                    showNotification(outcomeUnknown
+                    showProblem(outcomeUnknown
                         ? 'It is not known whether the link of your earlier chat was made. If it was, it ends after ' + g.ttlDays + ' days.'
                         : globalOperation === 'update'
                             ? 'The link of your earlier chat was not updated.'
-                            : 'The link of your earlier chat was not made.', true);
+                            : 'The link of your earlier chat was not made.');
                     return;
                 }
                 _release();
@@ -39100,10 +39306,10 @@
                 resultState = { kind: 'global', phase: outcomeUnknown ? 'outcome_unknown' : 'error', status: status, message: message,
                     bytes: bytes, format: meta.fmt };
                 _renderResult();
-                showNotification(outcomeUnknown ? 'Not known whether the link was made. Try again gives the same link.'
+                showProblem(outcomeUnknown ? 'Not known whether the link was made. Try again gives the same link.'
                     : status === 429 ? 'Too many links were made just now'
                     : status ? ('The public link was not made (HTTP ' + status + ')')
-                    : 'The public link was not made', true);
+                    : 'The public link was not made');
             }
             var base = g.base.replace(/\/$/, '');
             if (published && published.uuid && published.editToken) {
@@ -40261,8 +40467,8 @@
                 lastBundle = _skillBuildBundle(state, resolved); preview.value = lastBundle.skillMd; preview.hidden = false; actions.hidden = false; tree.hidden = false;
                 tree.textContent = _skillBundleTree(lastBundle); var validationResult = _skillValidateBundle(state, lastBundle); renderValidation(validationResult, lastBundle);
                 var skipped = resolved.skipped && resolved.skipped.length ? ' ' + resolved.skipped.length + ' selected item(s) were skipped because they were not safely packageable.' : '';
-                showNotification('Skill draft generated locally from ' + resolved.length + ' packaged source/resource' + (resolved.length === 1 ? '' : 's') + '.' + skipped, validationResult.errors.length === 0);
-            } catch (err) { showNotification('Skill generation failed: ' + String(err && err.message || err), false); }
+                (validationResult.errors.length || skipped ? showProblem : showNotification)('Skill draft generated locally from ' + resolved.length + ' packaged source/resource' + (resolved.length === 1 ? '' : 's') + '.' + skipped);
+            } catch (err) { showProblem('Skill generation failed: ' + String(err && err.message || err)); }
             finally { generate.removeAttribute('aria-busy'); updateStatus(); }
         });
         function currentSkillMd() { return preview.value || (lastBundle && lastBundle.skillMd) || ''; }
@@ -42570,32 +42776,32 @@
 
         function _addThisPage() {
             if (_currentPageContextActive()) {
-                showNotification('This page goes with your questions already.', false);
+                showNotification('This page goes with your questions already.');
                 return;
             }
             if (_currentPageContextEnabled()) _setCurrentPageContextExcluded(_currentContextPageUrl(), false);
             else _setCurrentPageContextInTab(true);
             _prepareCurrentPageContextItem(false).then(_renderComposerAttachments, _renderComposerAttachments);
-            showNotification('This page goes with your questions now.', false);
+            showNotification('This page goes with your questions now.');
             _syncCurrentPageAttachMenuItem();
         }
 
         function _pinThisPage() {
             if (_findPinnedPageContext(_currentContextPageUrl())) {
-                showNotification('This page is pinned already.', false);
+                showNotification('This page is pinned already.');
                 return;
             }
             currentPageItem.disabled = true;
             _pinCurrentPageContext().then(function () {
                 showNotification(_persistEnabled()
                     ? 'Pinned. This page also goes along when you open other pages.'
-                    : 'Pinned until you open another page, because the conversation is not remembered.', false);
+                    : 'Pinned until you open another page, because the conversation is not remembered.');
             }).catch(function (err) {
                 // Removed, unpinned or cleared in the meantime: that was the last word.
                 if (err && err.message === 'PAGE_CONTEXT_PIN_STALE') return;
-                showNotification(err && err.message === 'PINNED_PAGE_CONTEXT_LIMIT'
+                showProblem(err && err.message === 'PINNED_PAGE_CONTEXT_LIMIT'
                     ? 'More than ' + _PINNED_PAGE_CONTEXT_MAX_ITEMS + ' pages cannot be pinned. Unpin one first.'
-                    : 'This page could not be pinned.', false);
+                    : 'This page could not be pinned.');
             }).finally(function () {
                 currentPageItem.disabled = false;
                 _syncCurrentPageAttachMenuItem();
@@ -42625,7 +42831,7 @@
             }
             if (commandId === 'skill-creator') {
                 if (_cfg().panelSkillGenerator === false) {
-                    showNotification('Skill Generator is disabled by this documentation site.', false);
+                    showProblem('Skill Generator is disabled by this documentation site.');
                     return true;
                 }
                 var goal = String(remaining.text || '').trim();
@@ -42642,7 +42848,7 @@
                 });
                 showNotification(goal
                     ? 'Skill Generator opened with your surrounding draft as the goal.'
-                    : 'Skill Generator opened. Describe what the skill should enable.', true);
+                    : 'Skill Generator opened. Describe what the skill should enable.');
                 return true;
             }
             return false;
@@ -42834,13 +43040,13 @@
             if (!_currentPageContextActive()) { _addThisPage(); return; }
             _leavePageOut(_currentContextPageUrl());
             _renderComposerAttachments();
-            showNotification('This page does not go with your questions any more.', false);
+            showNotification('This page does not go with your questions any more.');
             _syncCurrentPageAttachMenuItem();
         });
         currentPageItem.addEventListener('click', function () {
             _closeAttachMenu(false);
             if (!_removePinnedPageContext(_currentContextPageUrl())) { _pinThisPage(); return; }
-            showNotification('Unpinned.', false);
+            showNotification('Unpinned.');
             _syncCurrentPageAttachMenuItem();
         });
         if (skillsItem && skillsSubmenu) {
@@ -43737,7 +43943,7 @@
         });
         (typeof _assistantEvents !== 'undefined' ? _assistantEvents : document).addEventListener('ai-assistant-open-skill-generator', function (event) {
             if (!skillSheet) {
-                showNotification('Skill Generator is disabled by this documentation site.', false);
+                showProblem('Skill Generator is disabled by this documentation site.');
                 return;
             }
             var detail = (event && event.detail && typeof event.detail === 'object') ? event.detail : {};
@@ -46445,7 +46651,7 @@
                 var listEl = document.querySelector('.ai-assistant-mic-device-list');
                 if (listEl) _refreshMicDeviceList(listEl);
             }).catch(function () {
-                showNotification('Microphone permission was not granted.', true);
+                showProblem('Microphone permission was not granted.');
                 var listEl = document.querySelector('.ai-assistant-mic-device-list');
                 if (listEl) _refreshMicDeviceList(listEl);
             }).finally(function () { allowBtn.disabled = false; });
@@ -46921,7 +47127,7 @@
             if (again) { _startMic(); return; }
             mic.wanted = false;
             _setMicActiveState(false);
-            if (_MIC_PROBLEMS[tell]) showNotification(_MIC_PROBLEMS[tell], true);
+            if (_MIC_PROBLEMS[tell]) showProblem(_MIC_PROBLEMS[tell]);
             if (tell === 'not-allowed') _setMicPopupOpen(true);
         }
 
@@ -47655,8 +47861,8 @@
         var parts = _questionAsTextParts(input.value);
         var room = _ATTACHMENT_MAX_FILES - _composerAttachments.length;
         if (parts.length > room) {
-            showNotification('This text needs ' + parts.length + ' files and there is room for ' + Math.max(0, room) +
-                '. Remove a file or shorten the text.', true);
+            showProblem('This text needs ' + parts.length + ' files and there is room for ' + Math.max(0, room) +
+                '. Remove a file or shorten the text.');
             return Promise.resolve();
         }
         var before = _composerAttachments.length;
@@ -47668,7 +47874,7 @@
             // Give the text up only when it is attached, and only this text.
             if (_composerAttachments.length === before + parts.length && input.value === text) {
                 input.value = '';
-                showNotification('Attached as text. Now write your question.', false);
+                showNotification('Attached as text. Now write your question.');
             }
             _updateSendBtnState();
             input.focus();
@@ -47787,6 +47993,10 @@
     }
 
     function _renderBubble(body, text, role, question, ts, canonicalText, turnMeta) {
+        if (role === 'error') {
+            _renderFailure(body, text, question !== undefined ? question : _questionOf(_transcript.length - 1), turnMeta && turnMeta.failure);
+            return;
+        }
         // An answer that was shown while it was written is in the page already.
         var grown = role === 'assistant' && turnMeta && turnMeta.bubble;
         var going = role === 'assistant' && turnMeta && turnMeta.activity && turnMeta.activity.continues && turnMeta.activity.bubble;
@@ -48038,7 +48248,7 @@
             body.appendChild(userActs);
         }
 
-        if (role === 'assistant' || role === 'error') {
+        if (role === 'assistant') {
             // ── R6: action row — Copy + Share + Retry ─────────────────────────
             var actions = document.createElement('div');
             actions.className = 'ai-assistant-panel-bubble-actions';
@@ -48048,7 +48258,7 @@
             // Timestamp — prepended before Copy so information precedes action
             // (WCAG 1.3.2).  margin-right: auto in CSS pushes buttons right.
             actions.appendChild(_buildBubbleTimeEl(ts));
-            if (role === 'assistant' && !text) {
+            if (!text) {
                 // Where this model gave nothing, another one may do better.
                 if (/^(?:length|empty|filtered)$/.test(bubble.getAttribute('data-end'))) _appendModelChoice(actions);
                 body.appendChild(actions);
@@ -48090,7 +48300,6 @@
                 }, { hapticTap: null });
             }
             actions.appendChild(copyBtn);
-            if (role === 'error') _appendModelChoice(actions);
 
             // ── Quick-rate 👍 👎 (always visible — mobile-first, see CSS D4-c) ──
             // Row order: time | copy | 👎👍⌃ | more
@@ -49189,11 +49398,11 @@
     function _generatedArtifactOpenLatest(key, trigger, opts) {
         var entry = _generatedArtifactLedger[key];
         if (!entry) {
-            showNotification('That generated file is no longer retained in this session.', true);
+            showProblem('That generated file is no longer retained in this session.');
             return;
         }
         if (!_generatedArtifactIsAvailable(entry)) {
-            showNotification('Latest revision r' + entry.revision + ' of ' + entry.path + ' is ' + _generatedArtifactStateLabel(entry) + (entry.reason ? ': ' + entry.reason : '.'), true);
+            showProblem('Latest revision r' + entry.revision + ' of ' + entry.path + ' is ' + _generatedArtifactStateLabel(entry) + (entry.reason ? ': ' + entry.reason : '.'));
             return;
         }
         var item = _generatedArtifactPreviewItem(entry);
@@ -49207,7 +49416,7 @@
     function _generatedArtifactDownloadLatest(key) {
         var entry = _generatedArtifactLedger[key];
         if (!_generatedArtifactIsAvailable(entry)) {
-            if (entry) showNotification('Latest revision r' + entry.revision + ' of ' + entry.path + ' cannot be downloaded because it is ' + _generatedArtifactStateLabel(entry) + '.', true);
+            if (entry) showProblem('Latest revision r' + entry.revision + ' of ' + entry.path + ' cannot be downloaded because it is ' + _generatedArtifactStateLabel(entry) + '.');
             return;
         }
         var filename = entry.path.split('/').pop() || 'generated-file.txt';
@@ -49485,9 +49694,9 @@
         var entry = _generatedArtifactLedger[key];
         if (!_generatedArtifactIsAvailable(entry)) {
             if (entry) {
-                showNotification('Revision r' + _artifactContentRevision(entry) + ' of ' +
+                showProblem('Revision r' + _artifactContentRevision(entry) + ' of ' +
                     entry.path + ' is ' + _generatedArtifactStateLabel(entry) +
-                    ', so it cannot be opened.', true);
+                    ', so it cannot be opened.');
             }
             return;
         }
@@ -49508,9 +49717,9 @@
         var entry = _generatedArtifactLedger[key];
         if (!_generatedArtifactIsAvailable(entry)) {
             if (entry) {
-                showNotification('Revision r' + _artifactContentRevision(entry) + ' of ' +
+                showProblem('Revision r' + _artifactContentRevision(entry) + ' of ' +
                     entry.path + ' is ' + _generatedArtifactStateLabel(entry) +
-                    ', so it cannot be saved.', true);
+                    ', so it cannot be saved.');
             }
             return;
         }
@@ -49576,7 +49785,7 @@
         if (raw === null) return null;
         var path = _generatedArtifactSafePath(String(raw).trim());
         if (!path) {
-            showNotification('That path cannot be used. Give a relative path with no "..", no leading slash and no drive letter.', true);
+            showProblem('That path cannot be used. Give a relative path with no "..", no leading slash and no drive letter.');
             return null;
         }
         return path;
@@ -49594,7 +49803,7 @@
         if (!path) return;
         var existing = _generatedArtifactLedger[path];
         if (existing && existing.content === code) {
-            showNotification(path + ' already tracks exactly this content at revision r' + existing.revision + '.', false);
+            showNotification(path + ' already tracks exactly this content at revision r' + existing.revision + '.');
             return existing;
         }
         // Deliberately routed through the ordinary registration path: a
@@ -49609,12 +49818,12 @@
             origin: 'promoted-snippet'
         });
         if (!entry) {
-            showNotification('That file could not be tracked.', true);
+            showProblem('That file could not be tracked.');
             return;
         }
         showNotification(
             path + ' is now tracked at revision r' + _artifactContentRevision(entry) +
-            '. It is a browser draft only and has not been written anywhere.', false);
+            '. It is a browser draft only and has not been written anywhere.');
         // Surfaces in this answer when it has no file section yet; otherwise
         // the existing section's refs already resolve latest state for it.
         _appendChangedFileSummary(root, [entry.key]);
@@ -49657,9 +49866,9 @@
         var quiet = opts && opts.quiet;
         if (!_generatedArtifactIsAvailable(entry)) {
             if (entry && !quiet) {
-                showNotification('Revision r' + _artifactContentRevision(entry) + ' of ' +
+                showProblem('Revision r' + _artifactContentRevision(entry) + ' of ' +
                     entry.path + ' is ' + _generatedArtifactStateLabel(entry) +
-                    ', so it cannot be continued.', true);
+                    ', so it cannot be continued.');
             }
             return false;
         }
@@ -49685,7 +49894,7 @@
             });
         } catch (_) {
             if (!quiet) {
-                showNotification('This browser cannot stage the file for continuation.', true);
+                showProblem('This browser cannot stage the file for continuation.');
             }
             return false;
         }
@@ -49701,7 +49910,7 @@
         if (!quiet) {
             _primeComposerForContinuation();
             showNotification(entry.path + ' r' + _artifactContentRevision(entry) +
-                ' will travel with your next message, bound to that revision.', false);
+                ' will travel with your next message, bound to that revision.');
         }
         return true;
     }
@@ -49735,7 +49944,7 @@
         _generatedArtifactRefreshRefs(key);
         _refreshContinuationTray();
         showNotification((entry ? entry.path : 'That file') +
-            ' will not travel with your next message.', false);
+            ' will not travel with your next message.');
     }
 
     /**
@@ -49841,7 +50050,7 @@
         }
         _refreshContinuationTray();
         showNotification(n + (n === 1 ? ' file' : ' files') +
-            ' removed from your next message.', false);
+            ' removed from your next message.');
     }
 
     /**
@@ -49870,7 +50079,7 @@
             } else { skipped++; }
         }
         if (!added && !skipped) {
-            showNotification('Every tracked file is already attached to your next message.', false);
+            showNotification('Every tracked file is already attached to your next message.');
             return;
         }
         _primeComposerForContinuation();
@@ -49883,7 +50092,7 @@
             parts.push(skipped + (skipped === 1 ? ' file' : ' files') +
                 ' left out (unavailable, or beyond this endpoint\u2019s per-request limits)');
         }
-        showNotification(parts.join(' \u00b7 ') + '.', !!skipped && !added);
+        (skipped ? showProblem : showNotification)(parts.join(' \u00b7 ') + '.');
     }
 
     /** Put a neutral instruction in an empty composer, never over the reader's. */
@@ -49915,11 +50124,11 @@
             if (text) parts.push(text); else skipped++;
         });
         if (!parts.length) {
-            showNotification('There is no change to save: the files are the same as yours, or no longer kept.', true);
+            showProblem('There is no change to save: the files are the same as yours, or no longer kept.');
             return;
         }
         if (skipped) {
-            showNotification(skipped + ' file(s) left out: unchanged, or no longer kept.', false);
+            showNotification(skipped + ' file(s) left out: unchanged, or no longer kept.');
         }
         _downloadBlob(parts.join(format === 'commit' ? '\n' : ''), 'text/x-patch',
             'ai-assistant-changes' + (format === 'commit' ? '.patch' : '.diff'));
@@ -49929,15 +50138,15 @@
         var entry = _generatedArtifactLedger[key];
         if (!_generatedArtifactIsAvailable(entry)) {
             if (entry) {
-                showNotification('A patch cannot be produced for ' + entry.path +
+                showProblem('A patch cannot be produced for ' + entry.path +
                     ' because revision r' + _artifactContentRevision(entry) + ' is ' +
-                    _generatedArtifactStateLabel(entry) + '.', true);
+                    _generatedArtifactStateLabel(entry) + '.');
             }
             return;
         }
         var text = _gitPatchText(entry, opts);
         if (!text) {
-            showNotification(entry.path + ' is the same as yours: there is no change to save.', true);
+            showProblem(entry.path + ' is the same as yours: there is no change to save.');
             return;
         }
         _downloadBlob(text, 'text/x-patch', _gitPatchFilename(entry, opts));
@@ -50316,7 +50525,7 @@
             _activityAddStep(st, { id: 'request-error', kind: 'warning', state: 'error', label: 'Request did not complete' });
         }
         _activityRefreshSummary(st);
-        if (_cfg().panelActivityAutoCollapse !== false && st.state === 'done') _activitySetOpen(st, false);
+        if (_cfg().panelActivityAutoCollapse !== false && (st.state === 'done' || st.state === 'error')) _activitySetOpen(st, false);
         if (_activeTurnActivity === st) _activeTurnActivity = null;
     }
 
@@ -50780,14 +50989,14 @@
                     return { name: entry.path, content: entry.content };
                 }).filter(Boolean);
                 if (aliasCollision) {
-                    showNotification('Download all blocked because changed-file paths collide on a portable filesystem. Download the files individually instead.', true);
+                    showProblem('Download all blocked because changed-file paths collide on a portable filesystem. Download the files individually instead.');
                     return;
                 }
                 if (!files.length) {
-                    showNotification('No latest changed-file revisions are currently previewable/downloadable.', true);
+                    showProblem('No latest changed-file revisions are currently previewable/downloadable.');
                     return;
                 }
-                if (unavailable) showNotification(unavailable + ' unavailable latest file revision' + (unavailable === 1 ? ' was' : 's were') + ' skipped.', false);
+                if (unavailable) showProblem(unavailable + ' unavailable latest file revision' + (unavailable === 1 ? ' was' : 's were') + ' skipped.');
                 _downloadBlob(_buildZipBlob(files), 'application/zip', 'changed-files-' + _isoFileStamp() + '.zip');
             });
             // Download all is the big segment; the changes for git are the
@@ -51128,7 +51337,7 @@
         set.at = set.all.push(null) - 1;
         if (later) {
             showNotification((later === 1 ? 'The later question went' : 'The ' + later + ' later questions went') +
-                ' with the earlier version. The arrows at the question lead back.', false);
+                ' with the earlier version. The arrows at the question lead back.');
         }
         return set.all.length > 1 ? set : null;
     }
@@ -51138,7 +51347,7 @@
         var set = _versions.get(entry), from = _transcript.indexOf(entry), to = set ? set.at + step : -1;
         if (from < 0 || !set.all[to]) return;
         if (_answerRuns() || _questionOnItsWay || _askingAgain) {
-            showNotification('The answer is still being written.', false);
+            showProblem('The answer is still being written.');
             return;
         }
         var body = document.getElementById('ai-assistant-panel-body'), version = set.all[to];
@@ -51198,12 +51407,12 @@
         var running = _panelActiveRequestToken;
         if (_askingAgain === entry.text ||
                 (running && !running.cancelled && running.question === entry.text)) {
-            showNotification('This question is being answered.', false);
+            showNotification('This question is being answered.');
             return;
         }
         var replay = _splitQuestionWithAttachments(entry.text);
         var drift = _turnContextDrift(replay.question);
-        if (drift) showNotification(drift, false);
+        if (drift) showNotification(drift);
         _askingAgain = entry.text;
         var done = function () { if (_askingAgain === entry.text) _askingAgain = null; };
         handleAIPanelSubmit({
@@ -51335,13 +51544,13 @@
         // otherwise the visible user intent and canonical outbound context can
         // diverge. The user remains in control and sends explicitly once ready.
         if (_attachmentStagePending > 0) {
-            showNotification('Attachments are still being prepared. Send when preparation finishes.', false);
+            showProblem('Attachments are still being prepared. Send when preparation finishes.');
             return;
         }
 
         var rawText = (given ? given.text : input.value).trim();
         if (given && rawText.length > _QUESTION_MAX_CHARS) {
-            showNotification('Too long to send. The limit is ' + _countLabel(_QUESTION_MAX_CHARS) + ' characters.', true);
+            showProblem('Too long to send. The limit is ' + _countLabel(_QUESTION_MAX_CHARS) + ' characters.');
             return;
         }
         if (!given && !_updateQuestionLimit(input)) {
@@ -51351,7 +51560,7 @@
         var skillCreatorCommand = _parseSkillCreatorCommand(rawText);
         if (skillCreatorCommand) {
             if (_cfg().panelSkillGenerator === false) {
-                showNotification('Skill Generator is disabled by this documentation site.', false);
+                showProblem('Skill Generator is disabled by this documentation site.');
                 input.focus();
                 return;
             }
@@ -51369,7 +51578,7 @@
             });
             showNotification(skillCreatorCommand.goal
                 ? 'Skill Generator opened with your goal. Existing advanced settings were preserved.'
-                : 'Skill Generator opened. Describe what the skill should enable.', true);
+                : 'Skill Generator opened. Describe what the skill should enable.');
             return;
         }
         if (!given && _answerRuns()) {
@@ -51384,7 +51593,7 @@
             replayAttachmentSnapshot
         );
         if (!given && attachmentRevision !== _attachmentMutationRevision) {
-            showNotification('Attachments changed while preparing this request. Review the visible batch and send again.', false);
+            showProblem('Attachments changed while preparing this request. Review the visible batch and send again.');
             input.focus();
             return;
         }
@@ -51452,7 +51661,7 @@
                 _pagesReviewed = { key: reviewKey, action: privacyDecision.action };
             }
             if (privacyDecision.action === 'redact') {
-                showNotification('Flagged values redacted before sending', false);
+                showNotification('Flagged values redacted before sending');
             }
         }
 
@@ -51463,7 +51672,7 @@
             preparedPageContext = await _privacyPrepareDocumentationContext(cfg, given && given.pages);
         }
         if (!given && attachmentRevision !== _attachmentMutationRevision) {
-            showNotification('Attachments changed while preparing this request. Review the visible batch and send again.', false);
+            showProblem('Attachments changed while preparing this request. Review the visible batch and send again.');
             input.focus();
             return;
         }
@@ -51540,13 +51749,26 @@
                 // A refusal that cost nothing does not end the turn: the same
                 // question, with the same page and files, goes to the next
                 // model. The reader sees that and does not ask twice.
-                for (var tried = {}, asked = activityModel; ;) {
+                // A question that did not arrive waits in the same way.
+                var ended = requestController ? requestController.signal : new AbortController().signal;
+                for (var tried = {}, asked = activityModel, waited = false; ;) {
                     try {
+                        var goesOut = asked && !asked.local && !_stubUsesLocalFallback(cfg, asked) && _modelEndpoint(asked, cfg);
+                        if (goesOut && navigator.onLine === false && !await _serviceAnswers(goesOut, 'no-cors', ended)) {
+                            await _waitForService('', goesOut, turnActivity, ended);
+                            _panelTurnEnsureActive(turnActivity, requestController, requestToken);
+                        }
                         await _panelApiCall(requestQuestion, cfg, preparedPageContext, rawResources, turnActivity, requestController, requestToken);
                         break;
                     } catch (refusal) {
                         var next = await _nextModelAfterRefusal(refusal, asked, tried);
                         _panelTurnEnsureActive(turnActivity, requestController, requestToken);
+                        if (!next && refusal.notSent && !waited) {
+                            waited = true;
+                            var ready = await _waitForService(refusal.message, _modelEndpoint(asked, cfg), turnActivity, ended);
+                            _panelTurnEnsureActive(turnActivity, requestController, requestToken);
+                            if (ready) continue;
+                        }
                         if (!next) throw refusal;
                         _activityAddStep(turnActivity, {
                             id: 'refused-' + asked.id, kind: 'warning', state: 'done',
@@ -51591,7 +51813,7 @@
                 _log('error', '[ai-assistant][request] AI request failed.', err);
                 failure = _requestFailureDisplayText(err);
                 if (!continues) {
-                    _appendPanelMessage(failure, 'error');
+                    _appendPanelMessage(failure, 'error', undefined, { failure: (_safeErrorDiagnostic(err) || {}).code });
                 }
             }
         } finally {
@@ -52187,7 +52409,7 @@
         }
 
         // ── 6. Non-streaming path ─────────────────────────────────────────
-        var response;
+        var response, sentAt = Date.now();
         _panelTurnEnsureActive(activity, requestController, requestToken);
         if (requestResources.length) {
             // Browser FormData owns the multipart boundary. Never set Content-Type
@@ -52198,7 +52420,7 @@
                 method: 'POST',
                 body: resourceForm,
                 signal: requestController ? requestController.signal : undefined
-            });
+            }).catch(async function (error) { throw await _answerError(error, endpoint, activeModel, sentAt); });
         } else {
             response = await _fetchWithReasoningFallback(endpoint, {
                 method:  'POST',
@@ -52208,7 +52430,7 @@
                 signal:  requestController ? requestController.signal : undefined,
             }, reasoningFallbackBody, activeModel, function () {
                 return !(requestToken && (requestToken.cancelled || _panelActiveRequestToken !== requestToken));
-            }).catch(async function (error) { throw local ? await _localError(error) : error; });
+            }).catch(async function (error) { throw await _answerError(error, endpoint, activeModel, sentAt); });
         }
 
         _panelTurnEnsureActive(activity, requestController, requestToken);
@@ -52218,7 +52440,7 @@
             // are never trusted or echoed; unknown shapes collapse to status.
             var responseError = await _responseFailureError(response);
             _panelTurnEnsureActive(activity, requestController, requestToken);
-            throw local ? await _localError(responseError) : responseError;
+            throw await _answerError(responseError, endpoint, activeModel, sentAt);
         }
 
         _activityResponseStarted(activity, response);
@@ -52240,8 +52462,7 @@
 
     async function _panelApiCallStreaming(
             endpoint, bodyStr, provider, fallbackBodyStr, activeModel, activity, requestController, requestToken) {
-        var ownKey = _ownKeyRequest(activeModel, endpoint);
-        async function failure(error) { return activeModel && activeModel.local ? _localError(error) : error; }
+        var ownKey = _ownKeyRequest(activeModel, endpoint), sentAt = Date.now();
         var response = await _fetchWithReasoningFallback(endpoint, {
             method:  'POST',
             headers: Object.assign({ 'Content-Type': 'application/json' }, ownKey.headers),
@@ -52250,14 +52471,14 @@
             signal:  requestController ? requestController.signal : undefined,
         }, fallbackBodyStr, activeModel, function () {
             return !(requestToken && (requestToken.cancelled || _panelActiveRequestToken !== requestToken));
-        }).catch(async function (error) { throw await failure(error); });
+        }).catch(async function (error) { throw await _answerError(error, endpoint, activeModel, sentAt); });
 
         _panelTurnEnsureActive(activity, requestController, requestToken);
 
         if (!response.ok) {
             var streamResponseError = await _responseFailureError(response);
             _panelTurnEnsureActive(activity, requestController, requestToken);
-            throw await failure(streamResponseError);
+            throw await _answerError(streamResponseError, endpoint, activeModel, sentAt);
         }
         _activityResponseStarted(activity, response);
 

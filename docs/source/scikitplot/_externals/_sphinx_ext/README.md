@@ -4,18 +4,18 @@ Vendored repository information
 |     |     |     |
 | --: | :-- | --- |
 | Repository (Remote Git repo URL)         : | https://github.com/scikit-plots/scikit-plots ||
-| Version (Ref Branch, Tag, or Commit SHA) : | ba91004820ed66192a64ad62dcedbe8a226cd7bb ||
-| Commit                                   : | ba91004820ed66192a64ad62dcedbe8a226cd7bb ||
+| Version (Ref Branch, Tag, or Commit SHA) : | abbd8317fae7460ab023b996a9a341b85b8d0e1a ||
+| Commit                                   : | abbd8317fae7460ab023b996a9a341b85b8d0e1a ||
 | Tree Mode                                : | sha256-tree-v1 ||
-| Tree Hash                                : | 27ec9aa659d9cf17fa250de2d5e522c2155a2b252702bf37e3d2310d6c0cfe65 ||
-| Retrieved                                : | 2026-12-24T14:42:13Z ||
+| Tree Hash                                : | 3fff108cf2bd22fe7d17389629c474d2319f4c0d9115898ee8fc70bbd6c35159 ||
+| Retrieved                                : | 2026-12-24T15:04:52Z ||
 
 To update (git clone), run:
 
 ~~~bash
 bash ./tools/maint_tools/vendor_repo.sh \
   --repo-url https://github.com/scikit-plots/scikit-plots \
-  --repo-ref ba91004820ed66192a64ad62dcedbe8a226cd7bb \
+  --repo-ref abbd8317fae7460ab023b996a9a341b85b8d0e1a \
   --target-dir /home/runner/work/_temp/vend \
   --move-to ./docs/source/scikitplot/_externals/_sphinx_ext \
   --nested-folder scikitplot/_externals/_sphinx_ext \

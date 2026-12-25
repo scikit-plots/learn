@@ -2,9 +2,15 @@
 #
 # Refreshes the copy of scikit-plots' Sphinx extensions under
 # docs/source/scikitplot/_externals/_sphinx_ext from a scikit-plots branch,
-# tag or commit, checks it the way vendor-check.yml does, and opens (or
-# updates) one pull request. Nothing is merged automatically: review the
-# vendored diff and vendor.lock.json like any code.
+# tag or commit, checks it the way vendor-check.yml does, and opens one pull
+# request, or renews the one that is open. Nothing is merged automatically:
+# review the vendored diff and vendor.lock.json like any code.
+#
+# There is one pull request at a time, always from the same branch and on the
+# newest main. A branch for each commit made two of them conflict in the lock
+# as soon as one was merged. The copy is complete each time, so the newest
+# request holds everything of the older ones. Add no commits to that branch:
+# the next run replaces it.
 #
 # The refresh runs the same command vendor-check.yml documents, with
 # vendor_repo.sh and vendor_check.py taken from the commit being vendored.
@@ -41,6 +47,7 @@ jobs:
     env:
       UPSTREAM: https://github.com/scikit-plots/scikit-plots
       DEST: docs/source/scikitplot/_externals/_sphinx_ext
+      BRANCH: vendor/sphinx-ext
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -93,6 +100,16 @@ jobs:
           [ "${locked}" = "${COMMIT}" ] || { echo "::error::lock names ${locked}, expected ${COMMIT}"; exit 1; }
           bash "${TOOLS}/vendor_repo.sh" --target-dir "${DEST}" --check
 
+      - name: Put the copy on the newest main
+        run: |
+          set -euo pipefail
+          # main can move while this job runs. The copy does not depend on it.
+          mv "${DEST}" "${RUNNER_TEMP}/copy"
+          git fetch --quiet --depth=1 origin main
+          git switch --quiet --discard-changes --force-create "${BRANCH}" FETCH_HEAD
+          rm -rf "${DEST}"
+          mv "${RUNNER_TEMP}/copy" "${DEST}"
+
       - name: Stop when nothing changed
         id: diff
         run: |
@@ -113,7 +130,7 @@ jobs:
             git diff --stat -- "${DEST}" >> "${GITHUB_STEP_SUMMARY}"
           fi
 
-      - name: Open or update the pull request
+      - name: Open the pull request, or renew the open one
         if: steps.diff.outputs.changed == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -121,14 +138,19 @@ jobs:
           COMMIT: ${{ steps.resolve.outputs.commit }}
         run: |
           set -euo pipefail
-          short="${COMMIT:0:12}"
-          branch="vendor/sphinx-ext-${short}"
+          title="Resync the vendored Sphinx extensions to scikit-plots ${COMMIT:0:12}"
+          body="Automated re-vendor of scikit-plots \`${COMMIT}\` (requested ref: \`${REF}\`) into \`${DEST}\`. The tree-hash check passed in the workflow. Review the vendored diff and \`vendor.lock.json\` before merging. The next run of this workflow replaces this branch: add no commits to it."
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git switch -c "${branch}"
           git add -A -- "${DEST}"
-          git commit -m "Resync the vendored Sphinx extensions to scikit-plots ${short}"
-          git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "${branch}" --force-with-lease
-          gh pr view "${branch}" >/dev/null 2>&1 || gh pr create --head "${branch}" \
-            --title "Resync the vendored Sphinx extensions to scikit-plots ${short}" \
-            --body "Automated re-vendor of scikit-plots \`${COMMIT}\` (requested ref: \`${REF}\`) into \`${DEST}\`. The tree-hash check passed in the workflow. Review the vendored diff and \`vendor.lock.json\` before merging."
+          git commit --quiet -m "${title}"
+          git push --force "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "${BRANCH}"
+          # Only an open one of this repository: a merged one stays closed, and
+          # anyone can give a branch of a fork the same name.
+          number="$(gh api "repos/${GITHUB_REPOSITORY}/pulls?state=open&head=${GITHUB_REPOSITORY_OWNER}:${BRANCH}" --jq '.[0].number // empty')"
+          if [ -n "${number}" ]; then
+            gh api --method PATCH "repos/${GITHUB_REPOSITORY}/pulls/${number}" -f "title=${title}" -f "body=${body}" >/dev/null
+            echo "Renewed pull request #${number}." >> "${GITHUB_STEP_SUMMARY}"
+          else
+            gh pr create --head "${BRANCH}" --title "${title}" --body "${body}" >> "${GITHUB_STEP_SUMMARY}"
+          fi

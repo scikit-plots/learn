@@ -1,5 +1,6 @@
 # .github/workflows/publication-tests.yml — prove the AI Learn publication
-# workflow still works, by running its own steps against a local copy.
+# workflow still works, by running its own steps against a local copy. The
+# steps of vendor-update.yml that open its pull request are tested here, too.
 #
 # Runs when the workflow, its tests, the vendored extension (the planner and
 # drift list it calls) or the canonical content changes, so a resync or a
@@ -12,6 +13,7 @@ on:
     paths:
       - ".github/workflows/ai-learn-publish.yml"
       - ".github/workflows/publication-tests.yml"
+      - ".github/workflows/vendor-update.yml"
       - ".github/scripts/**"
       - "docs/source/scikitplot/**"
       - "docs/source/learn-ai/**"
@@ -20,6 +22,7 @@ on:
     paths:
       - ".github/workflows/ai-learn-publish.yml"
       - ".github/workflows/publication-tests.yml"
+      - ".github/workflows/vendor-update.yml"
       - ".github/scripts/**"
       - "docs/source/scikitplot/**"
       - "docs/source/learn-ai/**"
@@ -41,5 +44,5 @@ jobs:
       - name: Install what the publication workflow and its tests use
         # Jinja2 as the publication workflow installs it; pytest and PyYAML for the tests.
         run: python -m pip install --disable-pip-version-check 'Jinja2==3.1.6' 'pytest>=8' 'pyyaml>=6.0.1'
-      - name: Run the publication workflow's steps end to end
+      - name: Run the steps of both workflows end to end
         run: python -m pytest -q .github/scripts/tests

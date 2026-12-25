@@ -16,7 +16,7 @@ then refresh the copy.
 
 | Task | How |
 |---|---|
-| Refresh the copy | **Actions > vendor-update > Run workflow** (`ref`: a scikit-plots branch, tag or commit; default `main`). It re-vendors, checks the tree hash and opens a pull request; it proposes nothing when the extensions did not change. |
+| Refresh the copy | **Actions > vendor-update > Run workflow** (`ref`: a scikit-plots branch, tag or commit; default `main`). It re-vendors, checks the tree hash and opens a pull request, or renews the open one; it proposes nothing when `main` has that commit already. |
 | Check the copy | **vendor-check** runs on every pull request and push that touches it. |
 | See where learn, the template and the AI Space stand | In scikit-plots: **Actions > CD 📚 Docs stack** (`status`; also daily), or `python tools/maint_tools/docs_stack_status.py` from a scikit-plots checkout. |
 | Update learn, the template and the Space together | In scikit-plots: **CD 📚 Docs stack** → `propose`, merge the pull requests, then `deploy`. |
@@ -32,6 +32,7 @@ Setup: Settings > Actions > General > "Allow GitHub Actions to create and approv
 | **vendor-check** fails on the tree hash | A vendored file was edited here. Run **vendor-update** with the commit `vendor.lock.json` names (or a newer one). |
 | **vendor-update**: "GitHub Actions is not permitted to create or approve pull requests" | Enable the setting above. |
 | **vendor-update**: "ref must be a branch, tag or commit name" | Give a scikit-plots branch, tag or commit id. |
+| The commits you added to the **vendor-update** pull request are gone | The next run replaces its branch. Change the extensions upstream, or use a branch of your own. |
 | **publication-tests** fails after a resync | The new extensions changed how a publication is planned or materialized. Read the failing step in the test output; fix upstream in scikit-plots, not here. |
 | A publication pull request says the draft's revision was not found | The draft was generated against a catalog older than the last 200 content commits, or on another site. Review the draft against the current catalog. |
 | The **vendor-update** pull request shows no checks | A pull request opened with `GITHUB_TOKEN` starts no other workflow (a GitHub rule); the run already checked the tree hash. Close and reopen it to run **vendor-check** too. |

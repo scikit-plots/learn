@@ -26,10 +26,27 @@ requires the current review contract and current consent version, stores a bound
 private recovery receipt, and opens or updates one provider-native review for the same
 logical feedback lineage.
 
+The question, the answer, the model and the rating always go. **Content & privacy** decides the rest:
+
+| Box | Minimal | Standard (default) | Complete |
+|---|:---:|:---:|:---:|
+| Written feedback note | | yes | yes |
+| Feedback/revision identifier | | yes | yes |
+| Timestamps | | | yes |
+| Safe source page | | | yes |
+
+The choice is kept in this browser, as the switch for all ratings is, so a reload never sends more.
+The identifiers are random numbers. They let a rating that is changed after its review was merged
+replace the earlier one in the dataset.
+
 A provider review is not training eligibility. Only an authorized merge to the fixed
 canonical branch makes the reviewed row eligible. Closing/rejecting a review does not.
 Withdrawal removes the active reviewed view according to provider/lifecycle semantics;
 it does not claim forensic deletion of immutable provider history or backups.
+
+When the question, the answer or the comment holds something that looks private, such as a mail address,
+the reader is asked first: **Do not send**, **Redact & continue** or **Send unchanged**. This is so for one
+rating and with the switch for all ratings. A rating that is not sent stays in the browser and can be sent later.
 
 ## Generic page feedback
 

@@ -1,0 +1,12 @@
+{
+  "contract": "learn.generation-feedback.v1",
+  "feedback": {
+    "contributor": "Anonymous",
+    "id": "feedback-e862bff0032e16d8308c1a041dbc07ac998d38cdecf393bb",
+    "mode": "quick",
+    "rating": 1
+  },
+  "generation_id": "generation-0f5310852b0441b146cc",
+  "record_id": "topic-bayesian-regression",
+  "section_id": "summary"
+}

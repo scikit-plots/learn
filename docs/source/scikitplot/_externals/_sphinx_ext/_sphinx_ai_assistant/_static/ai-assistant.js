@@ -1187,7 +1187,7 @@
 
     var _feedbackReviewEnabled = _readFeedbackReviewConsent();
     var _feedbackReviewServerInfo = null;
-    var _feedbackReviewContentPreset = 'complete';
+    var _feedbackReviewContentPreset = 'standard';
     var _feedbackReviewContentOptions = null;
 
     function _feedbackReviewStatusText() {
@@ -9130,7 +9130,7 @@
             reviewWrap.appendChild(reviewActions);
             container.appendChild(reviewWrap);
         }
-        if (!_feedbackReviewEnabled) {
+        if (!_feedbackReviewEnabled || _ratingsKeptBack.has((_feedbackStore[answerIndex] || {}).feedbackId)) {
             _appendFeedbackSendOffer(container, answerIndex, answerText, questionText, cfg);
         }
     }
@@ -9746,9 +9746,7 @@
             page: _sanitizePage(String(detail.page || '')),
             ts: detail.ts || (qa && qa.ts) || Date.now()
         };
-        if (!_feedbackReviewContentOptions) {
-            _feedbackReviewContentOptions = _reviewContentPreset('feedback', _feedbackReviewContentPreset);
-        }
+        if (!_feedbackReviewContentOptions) _loadFeedbackReviewContent();
         return _applyFeedbackReviewContentOptions(payload, _feedbackReviewContentOptions);
     }
 
@@ -9761,6 +9759,9 @@
         }
         return '';
     }
+
+    /** Ratings that the reader did not want to send when asked. They can be sent later. */
+    var _ratingsKeptBack = new Set();
 
     function _feedbackReviewRequest(detail, onResult, grantedAt) {
         if (!grantedAt && (!_feedbackReviewEnabled || !_feedbackReviewGrantedAt)) {
@@ -9813,6 +9814,30 @@
             }
             if (typeof onResult === 'function') onResult({ error: true, status: err && err.status, message: err && err.message });
         }
+        // What was typed becomes public, so the reader is asked as for a contribution.
+        var conversationId = _getConversationId();
+        _privacyPreflightReview({ query: payload.query, answer: payload.answer, message: payload.message }, {
+            title: 'Review before sending', destination: 'a review that everybody can read',
+            cancelLabel: 'Do not send', continueLabel: 'Send unchanged'
+        }).then(function (review) {
+            // A key can open another chat while the question is open. The rating belongs to this one.
+            var left = conversationId !== _getConversationId();
+            if (left || review.action === 'cancel') {
+                _ratingsKeptBack.add(detail.feedbackId);
+                if (!left && typeof onResult === 'function') onResult({ skipped: true, reason: 'kept-back' });
+                return;
+            }
+            _ratingsKeptBack.delete(detail.feedbackId);
+            _sendFeedbackReview(endpoint, Object.assign({}, payload, review.value), active, _success, _error);
+        }, function () {
+            _ratingsKeptBack.add(detail.feedbackId);
+            _error({ status: 0, message: 'The check for private data failed. Nothing was sent.' });
+        });
+        return true;
+    }
+
+    /** Open a review for a rating, or change the *active* one. */
+    function _sendFeedbackReview(endpoint, payload, active, onSuccess, onError) {
         if (active && active.receiptId && active.deleteToken) {
             _remotePost(endpoint.replace(/\/$/, '') + '/' + encodeURIComponent(active.receiptId), '', payload, {
                 method: 'PUT', keepalive: false,
@@ -9821,11 +9846,11 @@
                     res = res && typeof res === 'object' ? res : {};
                     if (!res.deleteToken) res.deleteToken = active.deleteToken;
                     if (!res.receiptId) res.receiptId = active.receiptId;
-                    _success(res);
+                    onSuccess(res);
                 },
-                onError: _error
+                onError: onError
             });
-            return true;
+            return;
         }
         _newOperationEnvelope().then(function (envelope) {
             _remotePost(endpoint, '', payload, {
@@ -9834,12 +9859,11 @@
                     res = res && typeof res === 'object' ? res : {};
                     if (envelope && envelope.managementToken && !res.deleteToken) res.deleteToken = envelope.managementToken;
                     if (envelope && envelope.resourceId && !res.receiptId) res.receiptId = envelope.resourceId;
-                    _success(res);
+                    onSuccess(res);
                 },
-                onError: _error
+                onError: onError
             });
-        }).catch(function () { _error({ status: 0, message: 'Could not prepare feedback review capability.' }); });
-        return true;
+        }).catch(function () { onError({ status: 0, message: 'Could not prepare feedback review capability.' }); });
     }
 
     function _feedbackReviewStatus(answerIndex, onResult) {
@@ -9993,16 +10017,28 @@
             : '';
     }
 
+    /** What the reader wrote in a question. The text of attached files is never a part of it. */
+    function _questionWithoutFiles(entry) {
+        return _splitQuestionWithAttachments(entry && entry.text).question;
+    }
+
+    /** Whether something went to the AI with a question, such as a file. A page of the site does not count. */
+    function _hadAttachments(entry) {
+        var items = (entry && entry.resources && entry.resources.items) || [];
+        return !!_splitQuestionWithAttachments(entry && entry.text).attachmentContext ||
+            items.some(function (item) { return item && item.kind !== 'page'; });
+    }
+
     /** Return one transcript Q&A by rendered answer index. Error entries count for alignment. */
     function _contributionQaAtIndex(targetIndex) {
         var idx = Number(targetIndex);
         if (!Number.isInteger(idx) || idx < 0) return null;
         var answerIndex = 0;
-        var latestUser = '';
+        var latestUser = null;
         for (var i = 0; i < _transcript.length; i++) {
             var m = _transcript[i] || {};
             if (m.role === 'user') {
-                latestUser = typeof m.text === 'string' ? m.text : '';
+                latestUser = m;
                 continue;
             }
             if (m.role === 'assistant' || m.role === 'error') {
@@ -10010,7 +10046,8 @@
                     if (m.role !== 'assistant' || !m.text) return null;
                     return {
                         answerIndex: idx,
-                        query: latestUser,
+                        query: _questionWithoutFiles(latestUser),
+                        hadAttachments: _hadAttachments(latestUser),
                         answer: typeof m.text === 'string' ? m.text : '',
                         ts: m.ts || Date.now(),
                         model: m.model || null,
@@ -10020,6 +10057,17 @@
             }
         }
         return null;
+    }
+
+    /** Whether something was attached to one of the questions of a scope. */
+    function _contributionHadAttachments(scope, answerIndex) {
+        if (scope !== 'qa' && scope !== 'rated') {
+            return _transcript.some(function (entry) { return entry && entry.role === 'user' && _hadAttachments(entry); });
+        }
+        return (scope === 'qa' ? [answerIndex] : Object.keys(_feedbackStore)).some(function (index) {
+            var qa = _contributionQaAtIndex(index);
+            return !!qa && qa.hadAttachments;
+        });
     }
 
     function _contributionQaRecord(answerIndex, requireRating) {
@@ -10066,7 +10114,7 @@
         _transcript.forEach(function (m) {
             if (!m || typeof m.text !== 'string') return;
             if (m.role === 'user') {
-                messages.push({ role: 'user', content: m.text, ts: m.ts || null });
+                messages.push({ role: 'user', content: _questionWithoutFiles(m), ts: m.ts || null });
                 return;
             }
             if (m.role === 'assistant') {
@@ -10109,61 +10157,103 @@
     }
 
     /**
-     * Review-content presets shared by Feedback and Dataset contribution.
+     * What a reader can leave out of a rating or a contribution, in one place.
      *
-     * ``complete`` intentionally preserves the pre-Run-48 payload behavior so
-     * this UI addition does not silently remove metadata from existing users.
-     * ``standard`` is privacy-lighter while retaining useful review evidence;
-     * ``minimal`` keeps only the content required by each workflow contract.
+     * The presets, the boxes of *Content & privacy* and their words come from
+     * here. A row: name, words, in Minimal, in Standard. Complete has them all.
+     * `always` cannot be left out, `never` is not sent by any setting.
+     * The identifiers are random numbers. Without them a rating that is changed
+     * after its review was merged stays in the data beside the new one.
      */
+    var _REVIEW_CONTENT = {
+        feedback: {
+            always: { requiredContent: 'Question & answer', includeModel: 'Model and provider', includeRatings: 'Rating signal' },
+            never: {},
+            optional: [
+                ['includeNotes', 'Written feedback note', false, true],
+                ['includeTimestamps', 'Timestamps', false, false],
+                ['includeSafeSourcePage', 'Safe source page', false, false],
+                ['includeIdentifiers', 'Feedback/revision identifier', false, true]
+            ]
+        },
+        contribution: {
+            always: { requiredContent: 'Conversation / Q&A content' },
+            never: { includeErrors: 'Error messages', includeSessionId: 'Session identifier' },
+            optional: [
+                ['includeTimestamps', 'Timestamps', false, false],
+                ['includeModel', 'Model and provider', false, true],
+                ['includeRatings', 'Ratings', false, true],
+                ['includeNotes', 'Comments and notes', false, true],
+                ['includeSafeSourcePage', 'Safe source page', false, false]
+            ]
+        }
+    };
+
+    /** The options of a preset. An unknown name is Standard, which leaves out more than Complete. */
     function _reviewContentPreset(kind, name) {
-        var key = String(name || 'complete').toLowerCase();
-        if (kind === 'feedback') {
-            if (key === 'minimal') {
-                return {
-                    includeTimestamps: false, includeModel: true, includeRatings: true,
-                    includeNotes: false, includeSafeSourcePage: false, includeIdentifiers: false
-                };
-            }
-            if (key === 'standard') {
-                return {
-                    includeTimestamps: false, includeModel: true, includeRatings: true,
-                    includeNotes: true, includeSafeSourcePage: false, includeIdentifiers: false
-                };
-            }
-            return {
-                includeTimestamps: true, includeModel: true, includeRatings: true,
-                includeNotes: true, includeSafeSourcePage: true, includeIdentifiers: true
-            };
+        var policy = _REVIEW_CONTENT[kind === 'feedback' ? 'feedback' : 'contribution'];
+        var key = String(name || 'standard').toLowerCase(), options = {};
+        policy.optional.forEach(function (row) {
+            options[row[0]] = key === 'complete' || row[key === 'minimal' ? 2 : 3];
+        });
+        return options;
+    }
+
+    // The switch for all ratings stays on after a reload. So does what it sends:
+    // Minimal must not become more by itself.
+    var _FEEDBACK_REVIEW_CONTENT_KEY = 'ai-assistant-feedback-review-content';
+
+    function _loadFeedbackReviewContent() {
+        var saved = null;
+        try { saved = JSON.parse(localStorage.getItem(_FEEDBACK_REVIEW_CONTENT_KEY) || 'null'); } catch (_) {}
+        var preset = saved && ['minimal', 'standard', 'complete', 'custom'].indexOf(saved.preset) >= 0 ? saved.preset : 'standard';
+        var options = _reviewContentPreset('feedback', preset);
+        if (preset === 'custom') {
+            Object.keys(options).forEach(function (key) {
+                // What is not known is left out.
+                options[key] = !!(saved.options && saved.options[key] === true);
+            });
         }
-        if (key === 'minimal') {
-            return {
-                includeTimestamps: false, includeModel: false, includeRatings: false,
-                includeNotes: false, includeSafeSourcePage: false
-            };
-        }
-        if (key === 'standard') {
-            return {
-                includeTimestamps: false, includeModel: true, includeRatings: true,
-                includeNotes: true, includeSafeSourcePage: false
-            };
-        }
-        return {
-            includeTimestamps: true, includeModel: true, includeRatings: true,
-            includeNotes: true, includeSafeSourcePage: true
-        };
+        _feedbackReviewContentPreset = preset;
+        _feedbackReviewContentOptions = options;
+    }
+
+    function _keepFeedbackReviewContent(preset, options) {
+        _feedbackReviewContentPreset = preset;
+        _feedbackReviewContentOptions = options;
+        try { localStorage.setItem(_FEEDBACK_REVIEW_CONTENT_KEY, JSON.stringify({ preset: preset, options: options })); } catch (_) {}
+    }
+
+    /** Say in words what a contribution holds: read from what is sent, not from the options. */
+    function _contributionContents(payload) {
+        if (!payload) return 'Nothing yet.';
+        var all = payload.records, messages = [];
+        all.forEach(function (rec) { messages = messages.concat(rec.messages || []); });
+        var given = messages.map(function (msg) { return msg.feedback || {}; }).concat(all);
+        var timed = messages.concat(all);
+        var also = [
+            [payload.model || messages.some(function (msg) { return msg.model; }), 'the name of the model'],
+            [given.some(function (one) { return one.ratingValue != null; }), 'ratings'],
+            [given.some(function (one) { return one.note || (one.recordType === 'qa' && one.message); }), 'the comments of ratings'],
+            [all.some(function (rec) { return rec.recordType === 'conversation' && rec.message; }), 'your note'],
+            [timed.some(function (one) { return one.ts != null; }), 'times'],
+            [payload.page, 'the address of this page']
+        ].filter(function (row) { return row[0]; }).map(function (row) { return row[1]; });
+        var words = messages.length ? messages.length + ' messages: your questions and the answers'
+            : all.length === 1 ? 'The question and the answer' : all.length + ' questions with their answers';
+        return words + (also.length ? '. Also ' + also.join(', ') + '.' : '. Nothing else.');
     }
 
     function _applyContributionContentOptions(payload, options) {
         if (!payload) return payload;
-        var opt = Object.assign(_reviewContentPreset('contribution', 'complete'), options || {});
+        var opt = Object.assign(_reviewContentPreset('contribution', 'standard'), options || {});
         var out = JSON.parse(JSON.stringify(payload));
         if (!opt.includeSafeSourcePage) out.page = '';
         out.model = opt.includeModel ? _contributionModelAttribution(out.model) : null;
         (out.records || []).forEach(function (rec) {
             if (!rec || typeof rec !== 'object') return;
             if (!opt.includeTimestamps) rec.ts = null;
-            if (!opt.includeNotes && rec.recordType === 'conversation') rec.message = '';
+            if (!opt.includeNotes) rec.message = '';
             if (rec.recordType === 'conversation' && Array.isArray(rec.messages)) {
                 rec.messages.forEach(function (msg) {
                     if (!msg || typeof msg !== 'object') return;
@@ -10171,6 +10261,7 @@
                     if (msg.role === 'assistant') {
                         msg.model = opt.includeModel ? _contributionModelAttribution(msg.model) : null;
                         if (!opt.includeRatings) msg.feedback = null;
+                        else if (!opt.includeNotes && msg.feedback) msg.feedback.note = '';
                     }
                 });
                 return;
@@ -10193,7 +10284,7 @@
 
     function _applyFeedbackReviewContentOptions(payload, options) {
         if (!payload) return payload;
-        var opt = Object.assign(_reviewContentPreset('feedback', 'complete'), options || {});
+        var opt = Object.assign(_reviewContentPreset('feedback', 'standard'), options || {});
         var out = JSON.parse(JSON.stringify(payload));
         // Q&A text, rating mechanics, and originating model evidence are required
         // by /v1/feedback/review and therefore remain locked-on in the UI.
@@ -12690,7 +12781,8 @@
         if (!value.endsWith(_ATTACHMENT_CANONICAL_SUFFIX)) {
             return { question: value, attachmentContext: '' };
         }
-        var idx = value.lastIndexOf(_ATTACHMENT_CANONICAL_PREFIX);
+        // The first one is ours. A file can hold more of them, such as a saved chat.
+        var idx = value.indexOf(_ATTACHMENT_CANONICAL_PREFIX);
         if (idx < 0) return { question: value, attachmentContext: '' };
         var start = idx + _ATTACHMENT_CANONICAL_PREFIX.length;
         var end = value.length - _ATTACHMENT_CANONICAL_SUFFIX.length;
@@ -35239,7 +35331,7 @@
 
     function _buildReviewContentPrivacyControl(kind, presetName, options, onChange) {
         var isFeedback = kind === 'feedback';
-        var preset = String(presetName || 'complete').toLowerCase();
+        var preset = String(presetName || 'standard').toLowerCase();
         var state = Object.assign(_reviewContentPreset(kind, preset), options || {});
         var wrap = document.createElement('div');
         wrap.className = 'ai-assistant-conv-share-collapse ai-assistant-panel-review-content-privacy';
@@ -35278,30 +35370,16 @@
 
         var subnote = document.createElement('p');
         subnote.className = 'ai-assistant-conv-share-subnote';
-        subnote.textContent = 'The checklist below controls the JSON inspected and submitted. Complete preserves the previous payload; changing any optional field switches to Customize.';
+        subnote.textContent = 'What is ticked is sent. Changing a box switches to Customize.';
         panel.appendChild(subnote);
 
         var grid = document.createElement('div');
         grid.className = 'ai-assistant-conv-share-custom-grid ai-assistant-panel-review-content-grid';
         var controls = Object.create(null);
-        var specs = isFeedback ? [
-            ['requiredContent', 'Question & answer', true, true],
-            ['includeModel', 'Model and provider', true, true],
-            ['includeRatings', 'Rating signal', true, true],
-            ['includeNotes', 'Written feedback note', false, true],
-            ['includeTimestamps', 'Timestamps', false, true],
-            ['includeSafeSourcePage', 'Safe source page', false, true],
-            ['includeIdentifiers', 'Feedback/revision identifier', false, true]
-        ] : [
-            ['requiredContent', 'Conversation / Q&A content', true, true],
-            ['includeTimestamps', 'Timestamps', false, true],
-            ['includeModel', 'Model and provider', false, true],
-            ['includeRatings', 'Ratings and feedback', false, true],
-            ['includeNotes', 'Reviewer note', false, true],
-            ['includeSafeSourcePage', 'Safe source page', false, true],
-            ['includeErrors', 'Error messages', true, false],
-            ['includeSessionId', 'Session identifier', true, false]
-        ];
+        var policy = _REVIEW_CONTENT[isFeedback ? 'feedback' : 'contribution'];
+        var specs = Object.keys(policy.always).map(function (key) { return [key, policy.always[key], true, true]; })
+            .concat(policy.optional.map(function (row) { return [row[0], row[1], false, true]; }))
+            .concat(Object.keys(policy.never).map(function (key) { return [key, policy.never[key], true, false]; }));
         specs.forEach(function (spec) {
             var lab = document.createElement('label');
             if (spec[2]) lab.className = 'ai-assistant-panel-review-content-locked-option';
@@ -35482,7 +35560,7 @@
 
         var context = { answerIndex: null, answerText: '', questionText: '' };
         var selectedScope = 'conversation';
-        var contributionContentPreset = 'complete';
+        var contributionContentPreset = 'standard';
         var contributionContentOptions = _reviewContentPreset('contribution', contributionContentPreset);
         var contributionContentControl = null;
         var preparedPayload = null;
@@ -35538,6 +35616,10 @@
         var excludedText = document.createElement('p');
         excludedText.textContent = 'Bearer/API credentials, endpoint tokens, Share edit/revoke capabilities, contribution management capabilities, browser storage keys, raw URL query strings, and raw URL fragments are structurally excluded.';
         excluded.appendChild(excludedTitle); excluded.appendChild(excludedText);
+        var attachedText = document.createElement('p');
+        attachedText.className = 'ai-assistant-panel-contribution-attached';
+        attachedText.textContent = 'What was attached to a question, such as a file, is not sent. If an answer quotes it, the quote is sent.';
+        excluded.appendChild(attachedText);
         reviewGrid.appendChild(excluded);
 
         var noteWrap = document.createElement('label');
@@ -36126,14 +36208,11 @@
 
             // 3) Content/privacy parity. These options are session-local and
             // affect both inspection and the actual maintainer-review request.
-            if (!_feedbackReviewContentOptions) {
-                _feedbackReviewContentOptions = _reviewContentPreset('feedback', _feedbackReviewContentPreset);
-            }
+            if (!_feedbackReviewContentOptions) _loadFeedbackReviewContent();
             var feedbackContentControl = _buildReviewContentPrivacyControl(
                 'feedback', _feedbackReviewContentPreset, _feedbackReviewContentOptions,
                 function (preset, options) {
-                    _feedbackReviewContentPreset = preset;
-                    _feedbackReviewContentOptions = options;
+                    _keepFeedbackReviewContent(preset, options);
                     var state = _feedbackWorkspacePayloadState();
                     _syncFeedbackInspectorSize(state.payload, state.issue);
                     if (!feedbackPreview.hidden) {
@@ -36566,15 +36645,9 @@
         function _setIncludedText(payload) {
             included.textContent = '';
             var title = document.createElement('strong');
-            title.textContent = 'Included after review';
+            title.textContent = 'What is sent';
             var p = document.createElement('p');
-            if (selectedScope === 'qa') {
-                p.textContent = 'The selected question and assistant answer, its rating/note when present, client-reported model label, and a sanitized source page reference.';
-            } else if (selectedScope === 'rated') {
-                p.textContent = 'Only explicitly rated Q&A pairs, their optional feedback notes, client-reported model label, and a sanitized source page reference.';
-            } else {
-                p.textContent = 'Ordered user and assistant messages as one record, per-assistant client-reported model metadata, ratings/notes when present, your optional contribution note, and a sanitized source page reference. Error messages are excluded.';
-            }
+            p.textContent = _contributionContents(payload);
             included.appendChild(title); included.appendChild(p);
         }
 
@@ -36599,11 +36672,13 @@
                 scopeButtons[key].dataset.active = active ? 'true' : 'false';
             });
 
-            noteWrap.hidden = selectedScope !== 'conversation';
+            // A note that is not sent is not asked for. What was typed stays.
+            noteWrap.hidden = selectedScope !== 'conversation' || !contributionContentOptions.includeNotes;
             var payload = _currentPayload(!!rebuildPayload);
             var bytes = _datasetContributionPayloadBytes(payload);
             _syncContributionInspectorSize(payload);
             _setIncludedText(payload);
+            attachedText.hidden = !_contributionHadAttachments(selectedScope, context.answerIndex);
 
             if (!payload) {
                 summary.textContent = selectedScope === 'rated'

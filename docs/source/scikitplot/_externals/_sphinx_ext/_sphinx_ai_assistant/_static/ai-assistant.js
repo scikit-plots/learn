@@ -5314,47 +5314,75 @@
      */
     function _redactSecrets(text) {
         if (typeof text !== 'string' || !text) return { text: '', findings: [] };
+        var places = _privatePlaces(text, _SECRET_PATTERNS);
+        return {
+            text: _withoutPlaces(text, places),
+            findings: _countPlaces(places).map(function (row) { return { pattern: row.pattern, count: row.count }; })
+        };
+    }
 
-        var view = _withoutEscapes(text);
-        var ranges = [];
-        var findings = [];
-        _SECRET_PATTERNS.forEach(function (spec) {
+    /**
+     * Where a text holds what one of the rules describes.
+     *
+     * The question to the reader counts these places, and "Redact" takes them
+     * out. So nothing stays behind that was found.
+     *
+     * @param {string} text
+     * @param {Array<{name: string, re: RegExp}>} rules  What the first group of an
+     *     expression holds stays: the name of a setting is no secret, its value is.
+     * @param {Object} [known]  See `_publishedForms`.
+     * @returns {Array<{start: number, end: number, form: string, rule: Object}>}
+     *     Positions in the text without its backslash escapes.
+     */
+    function _privatePlaces(text, rules, known) {
+        var plain = _withoutEscapes(text).plain, places = [];
+        rules.forEach(function (rule) {
             // A fresh RegExp per call: a shared /g literal would keep its
             // lastIndex between calls and skip matches.
-            var rx = new RegExp(spec.re.source, 'g');
-            var count = 0;
-            var match;
-            while ((match = rx.exec(view.plain)) !== null) {
-                count++;
-                ranges.push({ start: match.index, end: rx.lastIndex, name: spec.name });
+            var rx = new RegExp(rule.re.source, rule.re.flags.replace('g', '') + 'g'), match;
+            while ((match = rx.exec(plain)) !== null) {
+                var form = rule.form ? rule.form(match[0]) : match[0];
+                if (rule.valid && !rule.valid(form) || known && known[form]) continue;
+                places.push({ start: match.index + (match[1] || '').length, end: rx.lastIndex, form: form, rule: rule });
             }
-            if (count) findings.push({ pattern: spec.name, count: count });
         });
-        if (!ranges.length) return { text: text, findings: findings };
+        return places;
+    }
 
+    /** A text without these places. Each is replaced by the name of what was there. */
+    function _withoutPlaces(text, places) {
+        if (!places.length) return text;
         // Two rules can match parts of one secret: remove their union, so that
         // no end of it stays behind.
-        ranges.sort(function (x, y) { return x.start - y.start || y.end - x.end; });
-        var joined = [];
-        ranges.forEach(function (range) {
-            var last = joined[joined.length - 1];
-            if (last && range.start < last.end) last.end = Math.max(last.end, range.end);
-            else joined.push(range);
+        var ranges = [];
+        places.slice().sort(function (x, y) { return x.start - y.start || y.end - x.end; }).forEach(function (place) {
+            var last = ranges[ranges.length - 1];
+            if (last && place.start < last.end) last.end = Math.max(last.end, place.end);
+            else ranges.push({ start: place.start, end: place.end, name: place.rule.name });
         });
-        var out = [], from = 0, seen = 0;
+        var removed = _withoutEscapes(text).removed, out = [], from = 0, seen = 0;
         // Positions in the plain view, moved back to the text as it came.
         function original(position) {
-            while (seen < view.removed.length && view.removed[seen] < position) seen++;
+            while (seen < removed.length && removed[seen] < position) seen++;
             return position + seen;
         }
-        joined.forEach(function (range) {
-            var start = original(range.start);
-            out.push(text.slice(from, start));
-            out.push('[redacted:' + range.name + ']');
+        ranges.forEach(function (range) {
+            out.push(text.slice(from, original(range.start)), '[redacted:' + range.name + ']');
             from = original(range.end);
         });
         out.push(text.slice(from));
-        return { text: out.join(''), findings: findings };
+        return out.join('');
+    }
+
+    /** How many places there are of each kind. */
+    function _countPlaces(places) {
+        var rows = [];
+        places.forEach(function (place) {
+            var row = rows.filter(function (one) { return one.pattern === place.rule.name; })[0];
+            if (row) row.count++;
+            else rows.push({ pattern: place.rule.name, label: place.rule.label || place.rule.name.replace(/_/g, ' '), count: 1 });
+        });
+        return rows;
     }
 
     /**
@@ -5456,7 +5484,7 @@
         {
             name: 'credential_assignment',
             label: 'Credential-like assignment',
-            re: /\b(?:api[_-]?key|access[_-]?token|auth[_-]?token|password|passwd|secret)\s*[:=]\s*["']?[A-Za-z0-9_\-./+~]{8,}["']?/gi
+            re: /(\b(?:api[_-]?key|access[_-]?token|auth[_-]?token|password|passwd|secret)\s*[:=]\s*["']?)[A-Za-z0-9_\-./+~]{8,}/gi
         }
     ];
 
@@ -5464,7 +5492,9 @@
         {
             name: 'email_address',
             label: 'Email address',
-            re: /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,63}\b/gi
+            // In the target of a mail link the @ is written as %40.
+            re: /\b[A-Z0-9._%+-]+(?:@|%40)[A-Z0-9.-]+\.[A-Z]{2,63}\b/gi,
+            form: function (found) { return found.replace(/%40/g, '@').toLowerCase(); }
         },
         {
             name: 'international_phone',
@@ -5480,10 +5510,14 @@
             // reserved for examples (RFC 5737): they name nobody, and
             // documentation is full of them.
             re: /\b(?!(?:0|127|255)\.|192\.0\.2\.|198\.51\.100\.|203\.0\.113\.)(?:(?:25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})\.){3}(?:25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})\b/g
+        },
+        {
+            name: 'payment_card_number',
+            label: 'Payment-card-like number',
+            re: /\b(?:[0-9][ -]?){13,19}\b/g,
+            valid: _privacyLuhnValid
         }
     ];
-
-    var _PRIVACY_CARD_CANDIDATE_RE = /\b(?:[0-9][ -]?){13,19}\b/g;
 
     function _privacyLuhnValid(candidate) {
         var digits = String(candidate || '').replace(/[^0-9]/g, '');
@@ -5505,22 +5539,16 @@
         return sum % 10 === 0;
     }
 
-    /** What a rule finds in a text, without what it finds in the published one too. */
-    function _privacyMatches(text, re, published) {
-        var known = published && published.match(_privacyFreshRegex(re));
-        return (text.match(_privacyFreshRegex(re)) || []).filter(function (one) {
-            return !known || known.indexOf(one) < 0;
-        });
-    }
+    /** Everything that the reader is asked about. */
+    var _PRIVACY_RULES = _SECRET_PATTERNS.concat(_PRIVACY_EXTRA_SECRET_PATTERNS, _PRIVACY_PERSONAL_PATTERNS);
 
-    function _privacyCardFindings(text, published) {
-        if (typeof text !== 'string' || !text) return [];
-        var count = _privacyMatches(text, _PRIVACY_CARD_CANDIDATE_RE, published).filter(_privacyLuhnValid).length;
-        return count ? [{
-            pattern: 'payment_card_number',
-            label: 'Payment-card-like number',
-            count: count
-        }] : [];
+    /** What the site itself shows to everybody, of all that is looked for. A key is never a part of it. */
+    function _publishedForms(published) {
+        var known = Object.create(null);
+        _privatePlaces(published || '', _PRIVACY_RULES).forEach(function (place) {
+            if (_SECRET_PATTERNS.indexOf(place.rule) < 0) known[place.form] = true;
+        });
+        return known;
     }
 
     var _PRIVACY_CONTROL_NAMES = {
@@ -5547,37 +5575,15 @@
         'E0000': 'Hidden text that only AI systems can read'
     };
 
-    function _privacyFreshRegex(re) {
-        return new RegExp(re.source, re.flags.indexOf('g') >= 0 ? re.flags : re.flags + 'g');
-    }
-
-    function _privacyCountPatterns(text, specs, published) {
-        var out = [];
-        if (typeof text !== 'string' || !text) return out;
-        for (var i = 0; i < specs.length; i++) {
-            var spec = specs[i];
-            var count = _privacyMatches(text, spec.re, published).length;
-            if (count) out.push({
-                pattern: spec.name,
-                label: spec.label || spec.name.replace(/_/g, ' '),
-                count: count
-            });
-        }
-        return out;
-    }
-
     function _privacyCountInvisible(text) {
-        if (typeof text !== 'string' || !text) return [];
         var counts = Object.create(null);
-        var rx = _privacyFreshRegex(_INVISIBLE_CHARS_RE);
-        var match;
-        while ((match = rx.exec(text)) !== null) {
-            var cp = match[0].codePointAt(0).toString(16).toUpperCase();
+        (text.match(_INVISIBLE_CHARS_RE) || []).forEach(function (letter) {
+            var cp = letter.codePointAt(0).toString(16).toUpperCase();
             while (cp.length < 4) cp = '0' + cp;
             // One line for a hidden sentence, not one per letter.
-            if (match[0].length === 2) cp = 'E0000';
+            if (letter.length === 2) cp = 'E0000';
             counts[cp] = (counts[cp] || 0) + 1;
-        }
+        });
         return Object.keys(counts).sort().map(function (cp) {
             return {
                 codepoint: 'U+' + cp,
@@ -5585,22 +5591,6 @@
                 count: counts[cp]
             };
         });
-    }
-
-    function _privacyMergeFindings(target, source, key) {
-        var bucket = target[key];
-        for (var i = 0; i < source.length; i++) {
-            var item = source[i];
-            var id = item.pattern || item.codepoint;
-            var found = null;
-            for (var j = 0; j < bucket.length; j++) {
-                if ((bucket[j].pattern || bucket[j].codepoint) === id) {
-                    found = bucket[j]; break;
-                }
-            }
-            if (found) found.count += item.count;
-            else bucket.push(Object.assign({}, item));
-        }
     }
 
     /**
@@ -5616,35 +5606,14 @@
      *     found, also when it stands there.
      */
     function _privacyPreflightScan(value, published) {
-        var result = {
-            flagged: false,
-            strings_scanned: 0,
-            secret_findings: [],
-            personal_findings: [],
-            control_findings: []
-        };
+        var known = _publishedForms(published), places = [], hidden = '', strings = 0;
 
         function visit(v) {
             if (typeof v === 'string') {
-                result.strings_scanned++;
-                v = _withoutEscapes(v).plain;
-                var secretSpecs = _SECRET_PATTERNS.map(function (spec) {
-                    return {
-                        name: spec.name,
-                        label: spec.name.replace(/_/g, ' '),
-                        re: spec.re
-                    };
-                });
-                _privacyMergeFindings(
-                    result, _privacyCountPatterns(v, secretSpecs), 'secret_findings');
-                _privacyMergeFindings(
-                    result, _privacyCountPatterns(v, _PRIVACY_EXTRA_SECRET_PATTERNS, published), 'secret_findings');
-                _privacyMergeFindings(
-                    result, _privacyCountPatterns(v, _PRIVACY_PERSONAL_PATTERNS, published), 'personal_findings');
-                _privacyMergeFindings(
-                    result, _privacyCardFindings(v, published), 'personal_findings');
-                _privacyMergeFindings(
-                    result, _privacyCountInvisible(v), 'control_findings');
+                strings++;
+                hidden += (v.match(_INVISIBLE_CHARS_RE) || []).join('');
+                // As a person sees it: an address is found with a hidden letter in it too.
+                places = places.concat(_privatePlaces(v.replace(_INVISIBLE_CHARS_RE, ''), _PRIVACY_RULES, known));
                 return;
             }
             if (Array.isArray(v)) {
@@ -5658,44 +5627,43 @@
 
         // A conversation holds its texts twice, in `records` and in `turns`.
         visit(value && Array.isArray(value.records) && value.turns ? Object.assign({}, value, { turns: null }) : value);
-        result.flagged = !!(
-            result.secret_findings.length ||
-            result.personal_findings.length ||
-            result.control_findings.length
-        );
-        return result;
-    }
-
-    function _privacyRedactText(text) {
-        if (typeof text !== 'string' || !text) return typeof text === 'string' ? text : '';
-        var out = _redactSecrets(text).text;
-        _PRIVACY_EXTRA_SECRET_PATTERNS.forEach(function (spec) {
-            out = out.replace(_privacyFreshRegex(spec.re), '[redacted:' + spec.name + ']');
-        });
-        _PRIVACY_PERSONAL_PATTERNS.forEach(function (spec) {
-            out = out.replace(_privacyFreshRegex(spec.re), '[redacted:' + spec.name + ']');
-        });
-        out = out.replace(_privacyFreshRegex(_PRIVACY_CARD_CANDIDATE_RE), function (candidate) {
-            return _privacyLuhnValid(candidate)
-                ? '[redacted:payment_card_number]' : candidate;
-        });
-        // Only the explicit Redact action alters user-authored invisible/bidi
-        // controls.  Normal archive/export fidelity remains unchanged.
-        out = out.replace(_privacyFreshRegex(_INVISIBLE_CHARS_RE), '');
-        return out;
-    }
-
-    function _privacyRedactValue(value) {
-        if (typeof value === 'string') return _privacyRedactText(value);
-        if (Array.isArray(value)) return value.map(_privacyRedactValue);
-        if (value && typeof value === 'object') {
-            var copy = {};
-            Object.keys(value).forEach(function (k) {
-                copy[k] = _privacyRedactValue(value[k]);
-            });
-            return copy;
+        function rows(personal) {
+            return _countPlaces(places.filter(function (place) {
+                return personal === _PRIVACY_PERSONAL_PATTERNS.indexOf(place.rule) >= 0;
+            }));
         }
-        return value;
+        return {
+            flagged: !!(places.length || hidden),
+            strings_scanned: strings,
+            secret_findings: rows(false),
+            personal_findings: rows(true),
+            control_findings: _privacyCountInvisible(hidden)
+        };
+    }
+
+    /**
+     * The same value without what the question has found in it.
+     *
+     * @param {*} value
+     * @param {string} [published]  The same as for `_privacyPreflightScan`.
+     */
+    function _privacyRedactValue(value, published) {
+        var known = _publishedForms(published);
+        return (function clean(v) {
+            if (typeof v === 'string') {
+                // Only the explicit Redact action alters user-authored invisible/bidi
+                // controls.  Normal archive/export fidelity remains unchanged.
+                v = v.replace(_INVISIBLE_CHARS_RE, '');
+                return _withoutPlaces(v, _privatePlaces(v, _PRIVACY_RULES, known));
+            }
+            if (Array.isArray(v)) return v.map(clean);
+            if (v && typeof v === 'object') {
+                var copy = {};
+                Object.keys(v).forEach(function (k) { copy[k] = clean(v[k]); });
+                return copy;
+            }
+            return v;
+        }(value));
     }
 
     async function _privacyPreparePageContext() {
@@ -5839,7 +5807,7 @@
             document.addEventListener('keydown', onKey, true);
             backBtn.addEventListener('click', function () { finish('cancel', value); });
             redactBtn.addEventListener('click', function () {
-                finish('redact', _privacyRedactValue(value));
+                finish('redact', _privacyRedactValue(value, options.published));
             });
             continueBtn.addEventListener('click', function () { finish('continue', value); });
             overlay.addEventListener('click', function (e) {
@@ -8973,8 +8941,12 @@
     function _refreshFeedbackThanksIfVisible(answerIndex, answerText, questionText, cfg) {
         var container = document.querySelector('.ai-assistant-panel-feedback[data-answer-index="' + answerIndex + '"]');
         if (!container || container.getAttribute('data-feedback-state') !== 'thanks') return;
+        // It grows when a button comes. Whoever saw all of it sees the button too.
+        var list = document.getElementById('ai-assistant-panel-body').getBoundingClientRect(), box = container.getBoundingClientRect();
+        var seen = box.top >= list.top && box.bottom <= list.bottom;
         container.innerHTML = '';
         _showFeedbackThanks(container, answerIndex, answerText, questionText, cfg || _cfg());
+        if (seen) container.scrollIntoView({ block: 'nearest' });
     }
 
     function _clearFeedbackAfterWithdrawal(answerIndex, answerText, questionText) {
@@ -9001,10 +8973,9 @@
         if (!_feedbackReviewEnabled && !grantedAt) return;
         _feedbackReviewRequest(detail, function (res) {
             if (res && res.error) {
-                var msg = res.status === 409
-                    ? 'The previous feedback review is closed or merged. Your rating remains local; open Feedback to start a follow-up review.'
-                    : 'Your rating was saved locally, but the maintainer feedback review could not be updated.';
-                showProblem(msg);
+                showProblem(res.status === 422 ? 'Your rating is saved in this browser. It cannot be sent, because a part of it is missing.'
+                    : res.status === 409 ? 'The review of your earlier rating is closed. This rating is saved in this browser, and you can send it as a new one.'
+                        : 'Your rating could not be sent. It is saved in this browser, and you can send it later.');
                 _refreshFeedbackThanksIfVisible(answerIndex, answerText, questionText, cfg);
                 return;
             }
@@ -9017,19 +8988,27 @@
         }, grantedAt);
     }
 
-    /** Offer to send one saved rating; nothing has left the browser before. */
+    /** Say that a rating was sent, or offer to send it; nothing has left the browser before. */
     function _appendFeedbackSendOffer(container, answerIndex, answerText, questionText, cfg) {
         var stored = _feedbackStore[answerIndex];
         if (!stored || cfg.panelFeedbackReviewDefault === false || !_resolveFeedbackReviewEndpoint()) return;
         var active = _getActiveFeedbackReview(answerIndex);
+        if (_ratingsOnTheirWay.has(stored.feedbackId)) return;
+        var offer = document.createElement('div'), text = document.createElement('p');
+        offer.className = 'ai-assistant-panel-feedback-offer';
+        if (stored.sent && !active) {
+            text.textContent = 'Sent to the maintainers.';
+            offer.appendChild(text);
+            container.appendChild(offer);
+            return;
+        }
+        // A rating of an older version does not know it. With the switch on it was sent, as a rule.
+        if (stored.sent === undefined && !active && _feedbackReviewEnabled) return;
         var detail = Object.assign({}, stored, { answerIndex: answerIndex });
         var payload = _feedbackReviewPayload(detail);
         if (_feedbackReviewPayloadIssue(payload)) return;
         if (active && active.fingerprint === _feedbackReviewFingerprint(payload)) return;
 
-        var offer = document.createElement('div');
-        offer.className = 'ai-assistant-panel-feedback-offer';
-        var text = document.createElement('p');
         text.textContent = active
             ? 'You changed this rating. The change is only in this browser.'
             : 'Saved in this browser only. You can send it with this question and answer. They become public, and may be used to improve a model.';
@@ -9130,9 +9109,7 @@
             reviewWrap.appendChild(reviewActions);
             container.appendChild(reviewWrap);
         }
-        if (!_feedbackReviewEnabled || _ratingsKeptBack.has((_feedbackStore[answerIndex] || {}).feedbackId)) {
-            _appendFeedbackSendOffer(container, answerIndex, answerText, questionText, cfg);
-        }
+        _appendFeedbackSendOffer(container, answerIndex, answerText, questionText, cfg);
     }
 
     /**
@@ -9169,6 +9146,7 @@
             answer:         (typeof answerText === 'string') ? answerText : '',
             model:          _buildModelInfo(cfg),
             feedbackId:     id,
+            sent:           false,              // see _feedbackReviewRequest
             conversationId: _sessionId,
             page:           _sanitizePage(((typeof _pageUrl === 'function') ? _pageUrl() : ((typeof location !== 'undefined') ? location.href : ''))),
         };
@@ -9760,8 +9738,12 @@
         return '';
     }
 
-    /** Ratings that the reader did not want to send when asked. They can be sent later. */
-    var _ratingsKeptBack = new Set();
+    /**
+     * Ratings that the reader is asked about, or that are being sent, right now.
+     * Every other one that is not `sent` is offered, also with the switch for all
+     * ratings on: a rating that did not arrive must not look like one that did.
+     */
+    var _ratingsOnTheirWay = new Set();
 
     function _feedbackReviewRequest(detail, onResult, grantedAt) {
         if (!grantedAt && (!_feedbackReviewEnabled || !_feedbackReviewGrantedAt)) {
@@ -9795,6 +9777,12 @@
             return true;
         }
         function _success(res) {
+            _ratingsOnTheirWay.delete(detail.feedbackId);
+            var stored = _feedbackStore[answerIndex];
+            if (stored && stored.feedbackId === detail.feedbackId) {
+                stored.sent = true;
+                _saveFeedbackState();
+            }
             res = res && typeof res === 'object' ? res : {};
             var remembered = _rememberActiveFeedbackReview(res, endpoint, answerIndex, fingerprint);
             if (remembered) {
@@ -9809,6 +9797,7 @@
             } catch (_) {}
         }
         function _error(err) {
+            _ratingsOnTheirWay.delete(detail.feedbackId);
             if (err && (err.status === 404 || err.status === 409 || err.status === 410)) {
                 _forgetActiveFeedbackReview(answerIndex);
             }
@@ -9816,6 +9805,7 @@
         }
         // What was typed becomes public, so the reader is asked as for a contribution.
         var conversationId = _getConversationId();
+        _ratingsOnTheirWay.add(detail.feedbackId);
         _privacyPreflightReview({ query: payload.query, answer: payload.answer, message: payload.message }, {
             title: 'Review before sending', destination: 'a review that everybody can read',
             cancelLabel: 'Do not send', continueLabel: 'Send unchanged'
@@ -9823,14 +9813,12 @@
             // A key can open another chat while the question is open. The rating belongs to this one.
             var left = conversationId !== _getConversationId();
             if (left || review.action === 'cancel') {
-                _ratingsKeptBack.add(detail.feedbackId);
+                _ratingsOnTheirWay.delete(detail.feedbackId);
                 if (!left && typeof onResult === 'function') onResult({ skipped: true, reason: 'kept-back' });
                 return;
             }
-            _ratingsKeptBack.delete(detail.feedbackId);
             _sendFeedbackReview(endpoint, Object.assign({}, payload, review.value), active, _success, _error);
         }, function () {
-            _ratingsKeptBack.add(detail.feedbackId);
             _error({ status: 0, message: 'The check for private data failed. Nothing was sent.' });
         });
         return true;
@@ -17537,7 +17525,9 @@
                 editCount: Number.isInteger(fb.editCount) ? Math.max(0, Math.min(_FEEDBACK_LINEAGE_MAX_IDS, fb.editCount)) : 0,
                 message: typeof fb.message === 'string' ? fb.message.slice(0, _CONTRIBUTION_NOTE_MAX_CHARS) : '',
                 ts: Number.isFinite(Number(fb.ts)) ? Number(fb.ts) : null,
-                feedbackId: String(fb.feedbackId).slice(0, 256)
+                feedbackId: String(fb.feedbackId).slice(0, 256),
+                sent: fb.sent,
+                page: typeof fb.page === 'string' ? fb.page.slice(0, 2048) : ''
             };
         });
         Object.keys(_unsavedComments).forEach(function (key) {
@@ -17610,6 +17600,8 @@
                     message: typeof fb.message === 'string' ? fb.message.slice(0, _CONTRIBUTION_NOTE_MAX_CHARS) : '',
                     ts: Number.isFinite(Number(fb.ts)) ? Number(fb.ts) : null,
                     feedbackId: currentId,
+                    sent: typeof fb.sent === 'boolean' ? fb.sent : undefined,
+                    page: typeof fb.page === 'string' ? fb.page.slice(0, 2048) : '',
                     conversationId: _getConversationId()
                 };
                 _feedbackStore[idx] = entry; _feedbackGivenSet.add(idx);
@@ -51738,7 +51730,7 @@
                 attachment_context: attachmentText,
                 page_context: reviewed ? '' : preparedPageContext.text
             };
-            var published = _privacyPreflightScan(outboundCandidate).flagged
+            var published = reviewed === 'redact' || _privacyPreflightScan(outboundCandidate).flagged
                 ? await _publishedOnPages(preparedPageContext.sources) : '';
             if (!reviewed && !_privacyPreflightScan(outboundCandidate.page_context, published).flagged) {
                 reviewed = 'continue';
@@ -51763,7 +51755,7 @@
             attachmentText = privacyDecision.value.attachment_context || '';
             attachmentPlan.text = attachmentText;
             if (reviewed) {
-                if (reviewed === 'redact') preparedPageContext.text = _privacyRedactText(preparedPageContext.text);
+                if (reviewed === 'redact') preparedPageContext.text = _privacyRedactValue(preparedPageContext.text, published);
             } else {
                 preparedPageContext.text = privacyDecision.value.page_context;
                 _pagesReviewed = { key: reviewKey, action: privacyDecision.action };

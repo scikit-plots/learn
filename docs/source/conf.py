@@ -1073,6 +1073,10 @@ ai_learn_site_id = "scikit-plots-learn"
 ai_learn_runtime = "assistant"
 collection_search_variant = "pill-overflow"  # alternative: "classic"
 ai_learn_media = True
+# Where pictures, recordings, films and documents are kept that `_media_cli add` brings in:
+# in repositories named after this one, such as scikit-plots/learn-image. Each is created
+# when a record first needs it. Without this setting the build stops at the first such record.
+ai_learn_media_store = {"site": "https://github.com/scikit-plots/learn"}
 ai_learn_buttons_ratings = {
     "left_button_rating": "left",
     "right_button_rating": "right",

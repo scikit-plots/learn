@@ -1077,6 +1077,14 @@ ai_learn_media = True
 # in repositories named after this one, such as scikit-plots/learn-image. Each is created
 # when a record first needs it. Without this setting the build stops at the first such record.
 ai_learn_media_store = {"site": "https://github.com/scikit-plots/learn"}
+# Where a reader looks further for the title of a page, in this order. "{title}" stands where the title goes.
+# The extension has none built in; until it reads this setting, it is ignored.
+ai_learn_look_further = {
+    "Semantic Scholar": "https://www.semanticscholar.org/search?q={title}",
+    "Google Scholar": "https://scholar.google.com/scholar?q={title}",
+    "arXiv": "https://arxiv.org/search/?searchtype=all&query={title}",
+    "Wikipedia": "https://en.wikipedia.org/w/index.php?search={title}",
+}
 ai_learn_buttons_ratings = {
     "left_button_rating": "left",
     "right_button_rating": "right",

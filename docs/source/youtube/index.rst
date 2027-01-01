@@ -60,6 +60,12 @@ Channels
    - title: '@EmergentMindAI'
      link: https://www.youtube.com/@EmergentMindAI
      link-alt: AI research summaries and trends
+   - title: '@HiggsfieldAI'
+     link: https://www.youtube.com/@HiggsfieldAI
+     link-alt: AI video generation tutorials and workflows (official Higgsfield channel)
+   - title: '@HiggsfieldAnimation'
+     link: https://www.youtube.com/@HiggsfieldAnimation
+     link-alt: AI animation tutorials, character workflows, and pipeline breakdowns (official Higgsfield channel)
    - title: '@IBMTechnology'
      link: https://www.youtube.com/@IBMTechnology
      link-alt: AI, automation, cybersecurity, data science, DevOps, quantum computing or anything
@@ -96,6 +102,24 @@ Videos
      category: Agent Skills & Design Patterns
      content: '.. youtube:: ZELPNFXJ4_o
       '
+   - title: AI Animation for Beginners (Full Guide)
+     category: AI Animation
+     content: '.. youtube:: _m7oNOKvm_w'
+   - title: Master Higgsfield AI in 30 Minutes (Full Tutorial)
+     category: AI Animation
+     content: '.. youtube:: 9OCjtX42iVs'
+   - title: How to Make a Complete AI Anime (Full Tutorial)
+     category: AI Animation
+     content: '.. youtube:: LFxKd0FbuQ4'
+   - title: '5-Step Workflow: How to Make Viral AI Short Dramas (60M Views)'
+     category: AI Animation
+     content: '.. youtube:: cBxKZcalwkM'
+   - title: Can AI Beat VFX? (feat. ErikDoesVFX)
+     category: AI Animation
+     content: '.. youtube:: uZkGA1EuIHI'
+   - title: I Asked Iman Gadzhi How to Make Money With AI in 2026
+     category: AI Animation
+     content: '.. youtube:: 1dvM89NMK3s'
    - title: Building Production-Ready RAG Applications
      category: AI Engineering & Production
      content: '.. youtube:: TRjq7t2Ms5I'
